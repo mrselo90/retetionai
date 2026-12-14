@@ -9,6 +9,7 @@ import {
   getShopifyAccessToken,
   getSupabaseServiceClient,
   pickMessageLanguage,
+  orderMessageSkipReason,
   buildBuiltInWelcome,
   SCHEDULED_MESSAGE_TEMPLATES,
   type MessageLanguage,
@@ -350,6 +351,33 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
           '[Scheduled Message] Skipping: customer has not opted in'
         );
         return { skipped: true, reason: 'no_consent' };
+      }
+
+      // A cancelled or returned order, or a cancelled task, gets no more messages.
+      if (orderId) {
+        const [{ data: order, error: orderError }, { data: task, error: taskError }] = await Promise.all([
+          serviceClient.from('orders').select('status').eq('id', orderId).eq('merchant_id', merchantId).maybeSingle(),
+          serviceClient
+            .from('scheduled_tasks')
+            .select('status')
+            .eq('user_id', userId)
+            .eq('order_id', orderId)
+            .eq('task_type', type)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        if (orderError || taskError) {
+          throw new Error(`Could not check the order before sending: ${(orderError || taskError)!.message}`);
+        }
+        const skipReason = orderMessageSkipReason(
+          (order as { status?: string } | null)?.status,
+          (task as { status?: string } | null)?.status
+        );
+        if (skipReason) {
+          logger.info({ merchantId, orderId, jobId: job.id, type, skipReason }, '[Scheduled Message] Skipping');
+          return { skipped: true, reason: skipReason };
+        }
       }
 
       // Get WhatsApp credentials (merchant's own or corporate per setting)

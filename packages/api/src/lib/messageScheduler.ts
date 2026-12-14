@@ -182,9 +182,8 @@ export async function cancelOrderMessages(
     throw new Error(`Failed to cancel messages: ${error.message}`);
   }
 
-  // FUTURE: Also cancel BullMQ jobs (requires storing job IDs in scheduled_tasks table)
-  // Current implementation: Jobs will check task status before executing
-  // If status is 'cancelled', the job will skip execution
+  // Queued jobs stay in BullMQ; the worker skips them because the task is
+  // cancelled or the order is cancelled/returned (orderMessageSkipReason).
 
   return { cancelled: data?.length || 0 };
 }

@@ -219,6 +219,14 @@ export async function processWhatsAppInboundEvent(
 
     await addMessageToConversation(conversationId, 'user', userMessageForConversation);
 
+    // A STOP takes effect here, before any branch: it used to be saved only
+    // after the AI had replied, so in human mode, or when the AI or the send
+    // failed, the customer stayed subscribed and the check-ins still went out.
+    const keywordOptOut = !isImageMessage && isOptOutKeyword(messageText);
+    if (keywordOptOut) {
+      await recordCustomerOptOut(serviceClient, { merchantId, userId: user.userId, source: 'keyword' });
+    }
+
     // Intercept: check if this is a reply to a delivery template quick-reply
     if (!isImageMessage && messageText) {
       const pendingTemplate = await findPendingTemplateEvent(user.userId, merchantId);
@@ -409,6 +417,12 @@ export async function processWhatsAppInboundEvent(
     }
 
     await updateConversationState(conversationId, aiResponse.intent);
+    // An opt-out the AI recognised in a sentence takes effect before the
+    // confirmation is sent, so a failed send can't leave it unsaved.
+    if (!keywordOptOut && aiResponse.intent === 'opt_out') {
+      await recordCustomerOptOut(serviceClient, { merchantId, userId: user.userId, source: 'ai_intent' });
+    }
+
     const replyText = await firstContactText(aiResponse.response);
     const primarySend = await sendTrackedWhatsAppMessage({
       merchantId,
@@ -431,16 +445,7 @@ export async function processWhatsAppInboundEvent(
 
     await addMessageToConversation(conversationId, 'assistant', replyText);
 
-    // The reply above confirms the opt-out; this makes it stick, so nothing
-    // already scheduled for the customer goes out afterwards.
-    const optedOut = aiResponse.intent === 'opt_out' || isOptOutKeyword(messageText);
-    if (optedOut) {
-      await recordCustomerOptOut(serviceClient, {
-        merchantId,
-        userId: user.userId,
-        source: aiResponse.intent === 'opt_out' ? 'ai_intent' : 'keyword',
-      });
-    }
+    const optedOut = keywordOptOut || aiResponse.intent === 'opt_out';
 
     if (!optedOut && aiResponse.upsellTriggered && aiResponse.upsellMessage) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
