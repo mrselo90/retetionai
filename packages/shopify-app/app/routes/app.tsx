@@ -102,6 +102,8 @@ export type AppBootstrapData = {
   productDraftLimit?: number | null;
   /** This load started auto-setup (lib/autoSetup.server.ts). */
   autoSetupStarted?: boolean;
+  /** This month's AI chats against the plan's allowance (the cap). */
+  chatUsage?: { used: number; included: number } | null;
 };
 
 /** /app/bootstrap's answer when the platform could not be reached. */
@@ -324,6 +326,7 @@ function AppShell() {
                   onRetry={retryBootstrap}
                 />
               ) : null}
+              <ChatLimitBanner usage={bootstrapData?.chatUsage ?? null} />
               {showSetupTrail ? (
                 <SetupTrail
                   pathname={location.pathname}
@@ -382,6 +385,36 @@ function pageHeading(pathname: string) {
     .filter((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
     .sort((a, b) => b.to.length - a.to.length)[0];
   return match?.label ?? 'Recete';
+}
+
+/**
+ * The plan's AI chats are a monthly cap (Managed Pricing can't bill overage).
+ * From 80% the merchant is told; at 100% new customer messages go to the
+ * manual queue with a "the team will reply" note until next month or an upgrade.
+ */
+function ChatLimitBanner({ usage }: { usage: { used: number; included: number } | null }) {
+  const navigate = useNavigate();
+  if (!usage || usage.included <= 0 || usage.used < usage.included * 0.8) return null;
+  const reached = usage.used >= usage.included;
+  return (
+    <s-banner
+      tone={reached ? 'critical' : 'warning'}
+      heading={
+        reached
+          ? `All ${usage.included} AI chats in your plan are used this month`
+          : `${usage.used} of ${usage.included} AI chats used this month`
+      }
+    >
+      <s-paragraph>
+        {reached
+          ? 'New customer messages now go to your manual queue in Conversations, with a note that your team will reply. AI answers return next month, or now with a larger plan.'
+          : 'When all are used, new customer messages go to your manual queue instead of the AI until next month.'}
+      </s-paragraph>
+      <s-button slot="secondary-actions" onClick={() => navigate('/app/billing')}>
+        See plans
+      </s-button>
+    </s-banner>
+  );
 }
 
 /**

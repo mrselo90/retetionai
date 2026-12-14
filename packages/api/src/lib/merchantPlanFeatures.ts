@@ -235,3 +235,31 @@ export async function recordMerchantPhotoAnalysis(input: {
     return { ok: false as const, reason: 'shell_request_failed' as const };
   }
 }
+
+export interface ChatAllowance {
+  used: number;
+  included: number;
+}
+
+/**
+ * The plan's monthly AI chats and how many are used. Plans are sold through
+ * Shopify Managed Pricing, which can't bill overage, so the allowance is a cap:
+ * past it, customer messages go to the store's team instead of the AI.
+ * null when it can't be read (no Shopify store, shell unreachable): the AI
+ * keeps answering rather than going silent on a lookup failure.
+ */
+export async function getMerchantChatAllowance(merchantId: string): Promise<ChatAllowance | null> {
+  const shopDomain = await getMerchantShopifyShopDomain(merchantId);
+  if (!shopDomain) return null;
+  try {
+    const plan = await fetchShellPlanByShop(shopDomain);
+    return { used: plan.chatsSentThisMonth, included: plan.includedChats };
+  } catch (error) {
+    logShellIntegrationWarning(error, { merchantId, shopDomain, step: 'fetch_chat_allowance' });
+    return null;
+  }
+}
+
+export function isChatLimitReached(allowance: ChatAllowance | null): boolean {
+  return Boolean(allowance && allowance.included > 0 && allowance.used >= allowance.included);
+}
