@@ -9,6 +9,20 @@ import { authMiddleware } from '../middleware/auth.js';
 
 const integrations = new Hono();
 
+/**
+ * Non-secret view of an integration's auth_data. Shopify rows hold the shop's
+ * access/refresh tokens, other providers their API keys; none of that may reach
+ * a browser. Only the shop domain and granted scope are exposed.
+ */
+export function publicAuthData(authData: unknown): { shop?: string; scope?: string } {
+  if (!authData || typeof authData !== 'object' || Array.isArray(authData)) return {};
+  const { shop, scope } = authData as { shop?: unknown; scope?: unknown };
+  const out: { shop?: string; scope?: string } = {};
+  if (typeof shop === 'string') out.shop = shop;
+  if (typeof scope === 'string') out.scope = scope;
+  return out;
+}
+
 // All routes require authentication
 // integrations.use('/*', authMiddleware); // Removed global middleware to avoid affecting nested routes
 
@@ -32,26 +46,12 @@ integrations.get('/', authMiddleware, async (c) => {
     }
 
     const integrationList = (rawList || []).map(
-      (row: {
-        auth_data?: {
-          phone_number_display?: string;
-          shop?: string;
-          wa_provider?: string;
-          provider_type?: string;
-          from_number?: string;
-        };
-        provider?: string;
-        [k: string]: unknown;
-      }) => {
+      (row: { auth_data?: unknown; provider?: string; [k: string]: unknown }) => {
         const { auth_data, ...rest } = row;
-        const out = { ...rest };
-        if (
-          row.provider === 'shopify' &&
-          auth_data &&
-          typeof auth_data === 'object' &&
-          'shop' in auth_data
-        ) {
-          (out as Record<string, unknown>).shop_domain = (auth_data as { shop?: string }).shop;
+        const out: Record<string, unknown> = { ...rest };
+        const { shop } = publicAuthData(auth_data);
+        if (row.provider === 'shopify' && shop) {
+          out.shop_domain = shop;
         }
         return out;
       }
@@ -89,13 +89,19 @@ integrations.get('/:id', authMiddleware, async (c) => {
       return c.json({ error: 'Integration not found' }, 404);
     }
 
-    // Legacy WhatsApp rows (Twilio/Meta, removed 2026-09-24) held provider
-    // secrets; never return them.
-    if (integration.provider === 'whatsapp') {
-      integration.auth_data = {};
-    }
-
-    return c.json({ integration });
+    // auth_data holds provider secrets (Shopify access/refresh tokens, API keys,
+    // legacy WhatsApp credentials); return only its non-secret fields.
+    const { auth_data, ...rest } = integration;
+    const safeAuthData = publicAuthData(auth_data);
+    return c.json({
+      integration: {
+        ...rest,
+        auth_data: safeAuthData,
+        ...(integration.provider === 'shopify' && safeAuthData.shop
+          ? { shop_domain: safeAuthData.shop }
+          : {}),
+      },
+    });
   } catch (error) {
     return c.json(
       {

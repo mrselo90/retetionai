@@ -645,7 +645,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
       // Log analytics event
       // FUTURE: Add analytics event for product scraping completion
 
-      logger.info({ type, to, userId }, '[Scheduled Message] Message sent successfully');
+      logger.info({ type, userId, orderId }, '[Scheduled Message] Message sent successfully');
 
       return {
         success: true,

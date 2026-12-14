@@ -5,7 +5,7 @@
 
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 
 const members = new Hono();
 members.use('/*', authMiddleware);
@@ -85,7 +85,8 @@ members.post('/invite', async (c) => {
       // Invite user via Supabase
       const { data: invited, error: inviteError } = await serviceClient.auth.admin.inviteUserByEmail(email);
       if (inviteError || !invited.user) {
-        return c.json({ error: 'Failed to invite user', details: inviteError?.message }, 500);
+        logger.error({ err: inviteError, merchantId }, 'Failed to invite member');
+        return c.json({ error: 'Failed to invite user' }, 500);
       }
       userId = invited.user.id;
     }
@@ -115,7 +116,8 @@ members.post('/invite', async (c) => {
       .single();
 
     if (insertError) {
-      return c.json({ error: 'Failed to add member', details: insertError.message }, 500);
+      logger.error({ err: insertError, merchantId }, 'Failed to add member');
+      return c.json({ error: 'Failed to add member' }, 500);
     }
 
     return c.json({ success: true, member: { id: member?.id, email, role } }, 201);

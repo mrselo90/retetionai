@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePaidSubscription } from '../middleware/billingMiddleware.js';
 import { detectLanguage } from '../lib/i18n.js';
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { generateGroundedProductAnswer } from '../lib/groundedAnswer.js';
 import { getMerchantBotInfo } from '../lib/botInfo.js';
 import { DENSE_SIMILARITY_FLOOR } from '../lib/ragRetrievalPolicy.js';
@@ -58,10 +58,8 @@ answer.post('/', async (c) => {
       latency_ms: result.latencyMs,
     });
   } catch (error) {
-    return c.json({
-      error: 'Failed to generate grounded answer',
-      details: error instanceof Error ? error.message : 'Unknown error',
-    }, 500);
+    logger.error({ error }, 'Failed to generate grounded answer');
+    return c.json({ error: 'Failed to generate grounded answer' }, 500);
   }
 });
 

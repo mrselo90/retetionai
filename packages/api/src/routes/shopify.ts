@@ -26,6 +26,7 @@ import { getMerchantSubscription } from '../lib/billing.js';
 import { getCachedApiResponse, setCachedApiResponse } from '../lib/cache.js';
 import { logger } from '@recete/shared';
 import * as crypto from 'crypto';
+import { matchesAnySecret } from '../lib/safeCompare.js';
 
 const shopify = new Hono();
 
@@ -40,7 +41,7 @@ function verifyInternalSecret(c: any) {
     return { ok: false as const, status: 500 as const, error: 'Internal auth is not configured' };
   }
 
-  if (!providedSecret || !expectedSecrets.includes(providedSecret)) {
+  if (!matchesAnySecret(providedSecret, expectedSecrets)) {
     return {
       ok: false as const,
       status: 403 as const,

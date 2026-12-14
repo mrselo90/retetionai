@@ -7,6 +7,7 @@ import { Context, Hono, Next } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { getSupabaseServiceClient } from '@recete/shared';
 import { processExternalEvents, processNormalizedEvent } from '../lib/orderProcessor.js';
+import { matchesAnySecret } from '../lib/safeCompare.js';
 
 const events = new Hono();
 
@@ -23,7 +24,7 @@ async function requireInternalSecretOrSuperAdmin(c: Context, next: Next) {
     if (validSecrets.length === 0) {
       return c.json({ error: 'Internal auth is not configured' }, 500);
     }
-    if (!validSecrets.includes(providedSecret)) {
+    if (!matchesAnySecret(providedSecret, validSecrets)) {
       return c.json({ error: 'Forbidden: Invalid internal secret' }, 403);
     }
 

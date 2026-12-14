@@ -712,9 +712,6 @@ products.put(
       return c.json(
         {
           error: 'Failed to update product',
-          details: error.message,
-          code: error.code,
-          hint: error.hint,
         },
         500
       );
@@ -953,11 +950,8 @@ products.post('/:id/scrape', async (c) => {
     return c.json(
       {
         error: 'Failed to update product',
-        details: updateError.message,
-        code: updateError.code,
-        hint: updateError.hint,
         stepOutcome: buildStepOutcome('collect_sources', 'error', {
-          error: updateError.message,
+          error: 'Failed to update product',
           delta: { source: 'product_url' },
         }),
       },

@@ -6,7 +6,7 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { requireActiveSubscription } from '../middleware/billingMiddleware.js';
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { decryptPhone } from '../lib/encryption.js';
 import { sendWhatsAppMessage, getEffectiveWhatsAppCredentials } from '../lib/whatsapp.js';
 import { addMessageToConversation } from '../lib/conversation.js';
@@ -420,7 +420,8 @@ conversations.post('/:id/reply', async (c) => {
     );
 
     if (!result.success) {
-      return c.json({ error: 'Failed to send message', details: result.error }, 500);
+      logger.warn({ merchantId, conversationId, error: result.error }, 'Merchant reply send failed');
+      return c.json({ error: 'Failed to send message' }, 500);
     }
 
     // Delivered — now record it and hand the thread to the human.

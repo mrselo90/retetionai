@@ -5,6 +5,7 @@
 
 import { Context, Next } from 'hono';
 import { findShopifyIntegration } from '../lib/shopifyIntegrationLookup.js';
+import { matchesAnySecret } from '../lib/safeCompare.js';
 import { getSupabaseServiceClient, logger } from '@recete/shared';
 
 export interface AuthContext {
@@ -253,7 +254,7 @@ async function authenticateInternalSecret(c: Context): Promise<{
     };
   }
 
-  if (!providedSecret || !expectedSecrets.includes(providedSecret)) {
+  if (!matchesAnySecret(providedSecret, expectedSecrets)) {
     return {
       ok: false,
       status: 403,

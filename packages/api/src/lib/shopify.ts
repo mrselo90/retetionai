@@ -11,6 +11,7 @@ import {
   fetchShopifyProductByHandle as sharedFetchByHandle,
   shopifyAdminGraphqlUrl,
 } from '@recete/shared';
+import { safeEqual } from './safeCompare.js';
 
 const SHOPIFY_API_KEY = process.env.SHOPIFY_API_KEY;
 const SHOPIFY_API_SECRET = process.env.SHOPIFY_API_SECRET;
@@ -68,7 +69,7 @@ export function verifyShopifyHmac(query: Record<string, string>): boolean {
     .update(sortedParams)
     .digest('hex');
 
-  return calculatedHmac === hmac;
+  return safeEqual(hmac, calculatedHmac);
 }
 
 /**
