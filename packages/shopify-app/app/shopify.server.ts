@@ -21,6 +21,12 @@ import { syncShopAfterAuth } from "./services/billingUsage.server";
 import { POLARIS_URL } from "./lib/polaris";
 import { SHOPIFY_API_VERSION } from "./lib/shopifyApiVersion";
 
+/** An error or a thrown Response, as one log line. */
+function describeError(error: unknown) {
+  if (error instanceof Response) return `HTTP ${error.status} ${error.statusText}`.trim();
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
@@ -123,9 +129,18 @@ const shopify = shopifyApp({
     },
   },
   hooks: {
+    // Runs inside the first authenticated request after install (token
+    // exchange). If it throws, the library answers that request with a bare 500
+    // and logs nothing: a new store's first screen failed that way on
+    // 2026-12-08. Both steps are logged and skipped instead; /app/bootstrap
+    // runs install-sync again when the platform doesn't know the store yet.
     afterAuth: async ({ session }) => {
-      await syncShopAfterAuth(session.shop);
-      await syncShopInstall(session);
+      await syncShopAfterAuth(session.shop).catch((error: unknown) => {
+        console.error('[after-auth] shop record failed', session.shop, describeError(error));
+      });
+      await syncShopInstall(session).catch((error: unknown) => {
+        console.error('[after-auth] install sync failed', session.shop, describeError(error));
+      });
     },
   },
   future: {
