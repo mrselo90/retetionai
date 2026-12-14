@@ -244,12 +244,12 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
     }
   }
 
-  // Cancelled: drop any messages already scheduled for it.
-  if (orderStatus === 'cancelled' && previousStatus !== 'cancelled') {
+  // Cancelled or returned: drop any messages already scheduled for it.
+  if ((orderStatus === 'cancelled' || orderStatus === 'returned') && previousStatus !== orderStatus) {
     try {
       await cancelOrderMessages(orderId, event.merchant_id);
     } catch (error) {
-      logger.error({ error, orderId }, 'Failed to cancel messages for a cancelled order');
+      logger.error({ error, orderId, orderStatus }, 'Failed to cancel messages for a cancelled or returned order');
     }
   }
 

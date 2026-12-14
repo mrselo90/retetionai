@@ -76,9 +76,10 @@ async function resolveUserIds(
       .eq(filter.field, filter.value)
       .limit(50);
 
+    // A failed lookup used to be skipped, so a redact could match nobody and
+    // still complete. Failing the job keeps it from being marked done.
     if (error) {
-      logger.warn({ error, merchantId, filter }, '[GDPR] Failed resolving users for GDPR job.');
-      continue;
+      throw new Error(`[GDPR] Failed resolving users by ${filter.field}: ${error.message}`);
     }
 
     const ids = (matchedUsers || []).map((user: { id: string }) => user.id).filter(Boolean);
@@ -106,22 +107,32 @@ async function processCustomersDataRequest(
     return;
   }
 
-  const matchedUserId = userIds[0];
-  const exportPayload = await exportUserData(matchedUserId);
+  // Every matched record (by Shopify id, email and phone), not only the
+  // first: one export row each, so a later redact can delete them by user.
+  const requestedAt = new Date().toISOString();
+  const rows = [];
+  for (const userId of userIds) {
+    rows.push({
+      merchant_id: merchantId,
+      user_id: userId,
+      source: 'shopify_customers_data_request',
+      shop_domain: shopDomain,
+      status: 'ready',
+      payload: await exportUserData(userId),
+      requested_at: requestedAt,
+    });
+  }
 
-  const { error: persistError } = await supabase.from('gdpr_exports').insert({
-    merchant_id: merchantId,
-    user_id: matchedUserId,
-    source: 'shopify_customers_data_request',
-    shop_domain: shopDomain,
-    status: 'ready',
-    payload: exportPayload,
-    requested_at: new Date().toISOString(),
-  });
+  const { error: persistError } = await supabase.from('gdpr_exports').insert(rows);
 
   if (persistError) {
     throw new Error(`Failed to persist GDPR export: ${persistError.message}`);
   }
+}
+
+/** Throws when a redact step fails, so the job isn't marked done with data left. */
+function mustSucceed(step: string, result: { error: { message: string } | null }) {
+  if (result.error) throw new Error(`[GDPR] Redact step "${step}" failed: ${result.error.message}`);
 }
 
 async function processCustomersRedact(
@@ -146,50 +157,67 @@ async function processCustomersRedact(
   }
 
   if (normalizedPhone) {
-    await supabase
-      .from('whatsapp_inbound_events')
-      .delete()
-      .eq('merchant_id', merchantId)
-      .eq('from_phone', normalizedPhone);
+    mustSucceed(
+      'whatsapp_inbound_events',
+      await supabase
+        .from('whatsapp_inbound_events')
+        .delete()
+        .eq('merchant_id', merchantId)
+        .eq('from_phone', normalizedPhone)
+    );
   }
 
-  await supabase
-    .from('whatsapp_outbound_events')
-    .delete()
-    .eq('merchant_id', merchantId)
-    .in('user_id', userIds);
+  mustSucceed(
+    'whatsapp_outbound_events',
+    await supabase.from('whatsapp_outbound_events').delete().eq('merchant_id', merchantId).in('user_id', userIds)
+  );
 
-  await supabase
-    .from('conversations')
-    .delete()
-    .eq('merchant_id', merchantId)
-    .in('user_id', userIds);
+  mustSucceed(
+    'conversations',
+    await supabase.from('conversations').delete().eq('merchant_id', merchantId).in('user_id', userIds)
+  );
 
   if (customerId) {
-    await supabase
-      .from('external_events')
-      .delete()
-      .eq('merchant_id', merchantId)
-      .contains('payload', { customer: { shopify_customer_id: customerId } });
+    mustSucceed(
+      'external_events by customer id',
+      await supabase
+        .from('external_events')
+        .delete()
+        .eq('merchant_id', merchantId)
+        .contains('payload', { customer: { shopify_customer_id: customerId } })
+    );
   }
 
   if (customerEmail) {
-    await supabase
-      .from('external_events')
-      .delete()
-      .eq('merchant_id', merchantId)
-      .contains('payload', { customer: { email: customerEmail } });
+    mustSucceed(
+      'external_events by email',
+      await supabase
+        .from('external_events')
+        .delete()
+        .eq('merchant_id', merchantId)
+        .contains('payload', { customer: { email: customerEmail } })
+    );
   }
 
   if (normalizedPhone) {
-    await supabase
-      .from('external_events')
-      .delete()
-      .eq('merchant_id', merchantId)
-      .contains('payload', { customer: { phone: normalizedPhone } });
+    mustSucceed(
+      'external_events by phone',
+      await supabase
+        .from('external_events')
+        .delete()
+        .eq('merchant_id', merchantId)
+        .contains('payload', { customer: { phone: normalizedPhone } })
+    );
   }
 
-  await supabase.from('users').delete().eq('merchant_id', merchantId).in('id', userIds);
+  // Exports hold a copy of the customer's data, and their user_id is only
+  // set to null when the user row goes (migration 028), so they would outlive it.
+  mustSucceed(
+    'gdpr_exports',
+    await supabase.from('gdpr_exports').delete().eq('merchant_id', merchantId).in('user_id', userIds)
+  );
+
+  mustSucceed('users', await supabase.from('users').delete().eq('merchant_id', merchantId).in('id', userIds));
 }
 
 async function processShopRedact(merchantId: string) {

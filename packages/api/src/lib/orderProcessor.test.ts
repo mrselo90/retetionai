@@ -199,6 +199,13 @@ describe('processNormalizedEvent - delivery timing', () => {
     expect(cancelOrderMessages).toHaveBeenCalledWith('order_123', 'merchant_123');
   });
 
+  it('a return drops the scheduled messages too', async () => {
+    existingOrder('delivered');
+    await processNormalizedEvent(event('order_returned', { status: 'returned' }) as any);
+
+    expect(cancelOrderMessages).toHaveBeenCalledWith('order_123', 'merchant_123');
+  });
+
   it('the carrier delivery of a shipped order starts the post-delivery flow', async () => {
     existingOrder('shipped');
     await processNormalizedEvent(
