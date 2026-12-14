@@ -3,7 +3,12 @@
  * Handles subscription charges and billing for Shopify apps using GraphQL API
  */
 
-import { getSupabaseServiceClient, logger, shopifyAdminGraphqlUrl } from '@recete/shared';
+import {
+  getSupabaseServiceClient,
+  logger,
+  SHOPIFY_FETCH_TIMEOUT_MS,
+  shopifyAdminGraphqlUrl,
+} from '@recete/shared';
 import type { SubscriptionPlan } from './billing.js';
 
 const SHOPIFY_API_KEY = process.env.SHOPIFY_API_KEY;
@@ -48,6 +53,7 @@ async function shopifyGraphQL(
       'X-Shopify-Access-Token': accessToken,
     },
     body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(SHOPIFY_FETCH_TIMEOUT_MS),
   });
 
   if (!response.ok) {

@@ -81,6 +81,34 @@ const AI_UNAVAILABLE_REPLY: Record<SupportedLanguage, string> = {
   el: 'Αυτή τη στιγμή δεν μπορώ να σας βοηθήσω. Παρακαλούμε δοκιμάστε ξανά σε λίγο.',
 };
 
+/**
+ * Record a sent upsell as a completed scheduled task; the upsell dedupe reads
+ * these rows. merchant_id is required since migration 037 — without it the
+ * insert failed silently and the same customer could be upsold again.
+ * The message is already out, so a failed insert is logged, not thrown.
+ */
+export async function recordUpsellSent(
+  serviceClient: ReturnType<typeof getSupabaseServiceClient>,
+  input: { merchantId: string; userId: string; orderId: string | null }
+): Promise<boolean> {
+  const { error } = await serviceClient.from('scheduled_tasks').insert({
+    merchant_id: input.merchantId,
+    user_id: input.userId,
+    order_id: input.orderId,
+    task_type: 'upsell',
+    execute_at: new Date().toISOString(),
+    status: 'completed',
+  });
+  if (error) {
+    logger.error(
+      { error, merchantId: input.merchantId, userId: input.userId },
+      'Failed to record sent upsell; upsell dedupe will not see it'
+    );
+    return false;
+  }
+  return true;
+}
+
 export function buildUnknownUserMessage(input: string): string {
   return UNKNOWN_SENDER_REPLY[detectLanguage(input)] ?? UNKNOWN_SENDER_REPLY.en;
 }
@@ -473,12 +501,10 @@ export async function processWhatsAppInboundEvent(
       });
 
       if (upsellSend.success) {
-        await serviceClient.from('scheduled_tasks').insert({
-          user_id: user.userId,
-          order_id: orderId ?? null,
-          task_type: 'upsell',
-          execute_at: new Date().toISOString(),
-          status: 'completed',
+        await recordUpsellSent(serviceClient, {
+          merchantId,
+          userId: user.userId,
+          orderId: orderId ?? null,
         });
       }
     }

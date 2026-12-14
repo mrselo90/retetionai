@@ -34,6 +34,8 @@ function getInternalSecret(): string {
   return secret;
 }
 
+const SHELL_FETCH_TIMEOUT_MS = 30_000;
+
 async function shellRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const baseUrl = getShellBaseUrl();
   if (!baseUrl) {
@@ -47,6 +49,9 @@ async function shellRequest<T>(path: string, init?: RequestInit): Promise<T> {
       'X-Internal-Secret': getInternalSecret(),
       ...(init?.headers || {}),
     },
+    // fetch() never times out on its own. The shell makes its own Shopify
+    // calls (capped at 20s), so allow a little more than one of those.
+    signal: init?.signal ?? AbortSignal.timeout(SHELL_FETCH_TIMEOUT_MS),
   });
 
   const bodyText = await response.text();

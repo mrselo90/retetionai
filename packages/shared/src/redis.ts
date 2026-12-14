@@ -11,8 +11,9 @@ const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 let redisClient: Redis | null = null;
 
 /**
- * Get Redis client instance (singleton)
- * Creates connection on first call, reuses on subsequent calls
+ * Get Redis client instance (singleton) for BullMQ queues and workers.
+ * Creates connection on first call, reuses on subsequent calls.
+ * For plain commands use getRedisCommandClient(), which fails fast.
  */
 export function getRedisClient(): Redis {
   if (!redisClient) {
@@ -74,6 +75,37 @@ export function getRedisClient(): Redis {
   return redisClient;
 }
 
+let commandClient: Redis | null = null;
+
+/**
+ * Fail-fast Redis client for plain commands (rate limiting, cache, locks,
+ * health checks). The BullMQ client above queues commands and retries them
+ * forever while Redis is down, which would make callers hang instead of
+ * reaching their fallback. This one rejects at once when disconnected and
+ * gives up on a slow command after a short timeout.
+ * Never pass it to BullMQ: BullMQ requires maxRetriesPerRequest: null.
+ */
+export function getRedisCommandClient(): Redis {
+  if (!commandClient) {
+    commandClient = new Redis(redisUrl, {
+      protocol: 2,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false, // Reject while disconnected instead of queueing
+      enableReadyCheck: true,
+      connectTimeout: 5000,
+      commandTimeout: 2000,
+      keepAlive: 30000,
+      retryStrategy: (times: number) => Math.min(times * 200, 3000),
+    });
+
+    commandClient.on('error', (err: Error) => {
+      logger.error({ message: err.message }, 'Redis command client error');
+    });
+  }
+
+  return commandClient;
+}
+
 /**
  * Close Redis connection
  * Useful for graceful shutdown
@@ -83,6 +115,11 @@ export async function closeRedisConnection(): Promise<void> {
     await redisClient.quit();
     redisClient = null;
   }
+  if (commandClient) {
+    // quit() would wait on a dead connection; disconnect() doesn't.
+    commandClient.disconnect();
+    commandClient = null;
+  }
 }
 
 /**
@@ -90,7 +127,7 @@ export async function closeRedisConnection(): Promise<void> {
  */
 export async function checkRedisHealth(): Promise<boolean> {
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     const result = await redis.ping();
     return result === 'PONG';
   } catch (error) {

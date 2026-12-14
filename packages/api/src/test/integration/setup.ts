@@ -6,7 +6,7 @@
 import { beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { vi } from 'vitest';
 import { Hono, Context } from 'hono';
-import { getSupabaseServiceClient, getRedisClient, getAuthClient } from '@recete/shared';
+import { getSupabaseServiceClient, getRedisClient, getRedisCommandClient, getAuthClient } from '@recete/shared';
 import { mockSupabaseClient, mockRedisClient } from '../mocks';
 import { createTestMerchant } from '../fixtures';
 
@@ -17,6 +17,7 @@ vi.mock('@recete/shared', async () => {
     ...actual,
     getSupabaseServiceClient: vi.fn(),
     getRedisClient: vi.fn(),
+    getRedisCommandClient: vi.fn(),
     getAuthClient: vi.fn(),
     logger: {
       info: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('@recete/shared', async () => {
 beforeAll(() => {
   (getSupabaseServiceClient as any).mockReturnValue(mockSupabaseClient);
   (getRedisClient as any).mockReturnValue(mockRedisClient);
+  (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   
   // Setup default auth client mock
   (getAuthClient as any).mockReturnValue({

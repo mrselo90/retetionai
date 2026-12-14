@@ -7,6 +7,10 @@ import OpenAI from 'openai';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
+  // The SDK default is 10 minutes with 2 retries; a stalled call would hold a
+  // worker slot that long. The job itself retries with backoff.
+  timeout: 30_000,
+  maxRetries: 1,
 });
 
 const EMBEDDING_MODEL = 'text-embedding-3-small';

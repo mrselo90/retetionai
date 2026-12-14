@@ -4,7 +4,7 @@
  */
 
 import { Queue, QueueOptions, QueueEvents } from 'bullmq';
-import { getRedisClient, logger } from '@recete/shared';
+import { getRedisClient, hasExhaustedAttempts, jobMaxAttempts, logger } from '@recete/shared';
 import {
   QUEUE_NAMES,
   ScheduledMessageJobData,
@@ -168,9 +168,6 @@ export const whatsappInboundQueue = new Queue<WhatsAppInboundJobData>(
   }
 );
 
-/** Max attempts configured globally — DLQ only fires when this is exhausted. */
-const MAX_ATTEMPTS = defaultQueueOptions.defaultJobOptions?.attempts ?? 3;
-
 /**
  * Attach DLQ listeners to all queues.
  * Only forwards to dead-letter when a job has exhausted ALL retry attempts,
@@ -187,19 +184,20 @@ export function setupDeadLetterForwarding() {
   ];
 
   for (const { name, queue } of queues) {
-    const queueMaxAttempts =
-      (queue.defaultJobOptions as { attempts?: number } | undefined)?.attempts ?? MAX_ATTEMPTS;
     const events = new QueueEvents(name, { connection });
 
     events.on('failed', async ({ jobId, failedReason }) => {
       // Fetch the job to read attemptsMade — only forward to DLQ when retries are exhausted.
       // Jobs are retained for 7 days (removeOnFail config) so they are available here.
       const job = await queue.getJob(jobId).catch(() => null);
-      const attemptsMade = job?.attemptsMade ?? queueMaxAttempts;
+      // Most jobs are added by the API with their own attempts, not this
+      // queue's defaults, so compare against the job's own options.
+      const maxAttempts = job ? jobMaxAttempts(job) : undefined;
+      const attemptsMade = job?.attemptsMade ?? maxAttempts;
 
-      if (attemptsMade < queueMaxAttempts) {
+      if (job && !hasExhaustedAttempts(job)) {
         logger.info(
-          { queue: name, jobId, attemptsMade, maxAttempts: queueMaxAttempts },
+          { queue: name, jobId, attemptsMade, maxAttempts },
           'Job failed but has remaining retries — skipping DLQ'
         );
         return;

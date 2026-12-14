@@ -3,7 +3,7 @@
  * Provides caching layer for frequently accessed data
  */
 
-import { getRedisClient, logger } from '@recete/shared';
+import { getRedisCommandClient, logger } from '@recete/shared';
 
 export interface CacheOptions {
   ttl?: number; // Time to live in seconds
@@ -24,7 +24,7 @@ function getCacheKey(prefix: string, key: string): string {
  */
 export async function getCache<T>(prefix: string, key: string): Promise<T | null> {
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     const cacheKey = getCacheKey(prefix, key);
     const value = await redis.get(cacheKey);
     
@@ -49,7 +49,7 @@ export async function setCache<T>(
   ttl: number = DEFAULT_TTL
 ): Promise<boolean> {
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     const cacheKey = getCacheKey(prefix, key);
     const serialized = JSON.stringify(value);
     
@@ -66,7 +66,7 @@ export async function setCache<T>(
  */
 export async function deleteCache(prefix: string, key: string): Promise<boolean> {
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     const cacheKey = getCacheKey(prefix, key);
     await redis.del(cacheKey);
     return true;
@@ -81,7 +81,7 @@ export async function deleteCache(prefix: string, key: string): Promise<boolean>
  */
 export async function deleteCachePrefix(prefix: string): Promise<number> {
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     const pattern = getCacheKey(prefix, '*');
     const keys = await redis.keys(pattern);
     
@@ -102,7 +102,7 @@ export async function deleteCachePrefix(prefix: string): Promise<number> {
  */
 export async function deleteCacheKeyPrefix(prefix: string, keyPrefix: string): Promise<number> {
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     const pattern = getCacheKey(prefix, `${keyPrefix}*`);
     const keys = await redis.keys(pattern);
 

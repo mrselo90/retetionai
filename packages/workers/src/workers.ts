@@ -7,6 +7,7 @@ import { DelayedError, Worker, WorkerOptions } from 'bullmq';
 import {
   getRedisClient,
   getShopifyAccessToken,
+  isFinalAttempt,
   getSupabaseServiceClient,
   pickMessageLanguage,
   orderMessageSkipReason,
@@ -662,15 +663,27 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         `[Scheduled Message] Job ${job.id} failed`
       );
 
-      // Update task status to failed
+      // BullMQ retries the job; the task must stay pending until the last try,
+      // or a later successful retry can't mark it completed.
+      if (!isFinalAttempt(job)) {
+        logger.warn(
+          { jobId: job.id, attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts },
+          '[Scheduled Message] Will retry; task stays pending'
+        );
+        throw error;
+      }
+
+      // Update task status to failed, scoped to this order like the other updates
       try {
         const serviceClient = getSupabaseServiceClient();
-        await serviceClient
+        const finalFailQuery = serviceClient
           .from('scheduled_tasks')
           .update({ status: 'failed' })
           .eq('user_id', userId)
           .eq('task_type', type)
           .eq('status', 'pending');
+        if (orderId) finalFailQuery.eq('order_id', orderId);
+        await finalFailQuery;
       } catch (updateError) {
         logger.error(updateError, 'Failed to update task status');
       }

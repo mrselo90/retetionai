@@ -1,4 +1,5 @@
 import { getVerifiedShopDomain, normalizeShopDomain } from './lib/verifiedShop.server';
+import { PlatformWebhookForwardError } from './lib/webhookForward';
 
 function getRequiredEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -531,9 +532,7 @@ export async function forwardWebhookToPlatform(request: Request, path: string) {
 
   if (!response.ok) {
     const bodyText = await response.text();
-    throw new Error(
-      `Platform webhook forward failed with ${response.status}: ${bodyText || 'empty body'}`
-    );
+    throw new PlatformWebhookForwardError(response.status, bodyText);
   }
 
   return response;

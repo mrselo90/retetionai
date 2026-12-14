@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { timingSafeEqual } from 'crypto';
 import { swaggerUI } from '@hono/swagger-ui';
-import { getSupabaseClient, getRedisClient } from '@recete/shared';
+import { getSupabaseClient, getRedisCommandClient } from '@recete/shared';
 import authRoutes from './routes/auth.js';
 import merchantRoutes from './routes/merchants.js';
 import integrationRoutes from './routes/integrations.js';
@@ -306,7 +306,7 @@ app.get('/health', async (c) => {
 
   // Redis check
   try {
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
     await redis.ping();
     health.services.redis = 'connected';
   } catch (error) {
