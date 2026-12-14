@@ -1,22 +1,11 @@
 import type { HeadersFunction, LoaderFunctionArgs } from 'react-router';
-import { redirect, useLoaderData, useNavigate } from 'react-router';
+import { redirect, useLoaderData } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { isPlanKey } from '../services/planDefinitions';
+import { PLAN_TIERS, type PlanKey } from '../lib/planTiers';
+import { supportMailto } from '../lib/support';
 import { SectionCard, ShellPage } from '../components/shell-ui';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
-
-const STARTER_MONTHLY_PLAN = 'starter-monthly';
-const GROWTH_MONTHLY_PLAN = 'growth-monthly';
-const PRO_MONTHLY_PLAN = 'pro-monthly';
-
-// Yearly plans are only named in types on this page.
-type PlanKey =
-  | typeof STARTER_MONTHLY_PLAN
-  | 'starter-yearly'
-  | typeof GROWTH_MONTHLY_PLAN
-  | 'growth-yearly'
-  | typeof PRO_MONTHLY_PLAN
-  | 'pro-yearly';
 
 function getStoreHandle(shop: string) {
   return shop.replace(/\.myshopify\.com$/i, '');
@@ -28,66 +17,6 @@ function getManagedPricingUrl(shop: string) {
   return `https://admin.shopify.com/store/${storeHandle}/charges/${appHandle}/pricing_plans`;
 }
 
-const PLAN_TIERS: ReadonlyArray<{
-  tier: string;
-  monthly: string;
-  yearly: string;
-  planKey: PlanKey;
-  recommended?: boolean;
-  audience: string;
-  yearlySavings: string;
-  ctaLabel: string;
-  features: readonly string[];
-}> = [
-  {
-    tier: 'Starter',
-    monthly: '$29/mo',
-    yearly: '$290/yr',
-    planKey: STARTER_MONTHLY_PLAN,
-    audience: 'Best for new or low-volume stores starting post-purchase support.',
-    yearlySavings: 'Save $58 with yearly billing (2 months free).',
-    ctaLabel: 'Choose Starter plan',
-    features: [
-      '150 included chats per month',
-      'Up to 20 recipes',
-      'Your own WhatsApp number',
-      'Basic analytics',
-    ],
-  },
-  {
-    tier: 'Growth',
-    monthly: '$69/mo',
-    yearly: '$690/yr',
-    planKey: GROWTH_MONTHLY_PLAN,
-    recommended: true,
-    audience: 'Best for active stores with daily support traffic and regular repeat orders.',
-    yearlySavings: 'Save $138 with yearly billing (2 months free).',
-    ctaLabel: 'Choose Growth plan',
-    features: [
-      '1,000 included chats per month',
-      'Up to 500 recipes',
-      'Your own WhatsApp number',
-      'AI vision for product photos',
-      'Upsell links in conversations',
-    ],
-  },
-  {
-    tier: 'Pro',
-    monthly: '$169/mo',
-    yearly: '$1,690/yr',
-    planKey: PRO_MONTHLY_PLAN,
-    audience: 'Best for high-volume operations that need advanced automation and insights.',
-    yearlySavings: 'Save $338 with yearly billing (2 months free).',
-    ctaLabel: 'Choose Pro plan',
-    features: [
-      '3,000 included chats per month',
-      'Unlimited recipes',
-      'Your own WhatsApp number',
-      'Advanced analytics',
-      'Smart re-order engine',
-    ],
-  },
-] as const;
 
 function extractBillingErrorMessage(err: unknown): string {
   if (err && typeof err === 'object' && 'errorData' in err) {
@@ -157,7 +86,6 @@ export const action = async ({ request }: { request: Request }) => {
 
 export default function BillingPage() {
   const data = useLoaderData<typeof loader>();
-  const navigate = useNavigate();
 
   const activePlanName = data.subscriptions.find(
     (s) => s.status === 'ACTIVE' || s.status === 'ACCEPTED'
@@ -182,7 +110,7 @@ export default function BillingPage() {
           <s-badge tone={data.hasActivePayment ? 'success' : 'warning'}>
             {data.hasActivePayment
               ? `Active${activePlanName ? ` · ${activePlanName}` : ''}`
-              : 'Free / No Plan'}
+              : 'No plan yet'}
           </s-badge>
         </s-grid>
       </s-section>
@@ -269,7 +197,8 @@ export default function BillingPage() {
       <s-section>
         <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
           <s-text color="subdued">Need help choosing the right plan?</s-text>
-          <s-button variant="tertiary" onClick={() => navigate('/app/integrations')}>
+          {/* Used to open Integrations, which has nothing about billing. */}
+          <s-button variant="tertiary" href={supportMailto('Recete billing question')} target="_blank">
             Billing support
           </s-button>
         </s-grid>

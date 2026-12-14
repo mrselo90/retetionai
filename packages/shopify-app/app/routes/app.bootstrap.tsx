@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from 'react-router';
 
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { isBillingReady } from '../lib/billingStatus';
-import { runAutoSetupIfDue } from '../lib/autoSetup.server';
+import { resolveProductDraftLimit, runAutoSetupIfDue } from '../lib/autoSetup.server';
 import {
   fetchMerchantOverviewFromRequest,
   fetchWhatsAppConnection,
@@ -10,13 +10,25 @@ import {
 } from '../platform.server';
 /**
  * For the setup checklist: whether connecting a WhatsApp number is available
- * yet, and whether this store has connected one. null when it can't be read,
- * which leaves the step out rather than blocking setup on a failed call.
+ * yet, and whether this store has connected one. A failed call used to return
+ * null, which dropped the step and could let setup read as complete (and say
+ * customers get WhatsApp messages) with no number linked. Now it stays a step,
+ * not done, marked `unknown` so the guide can say it could not be checked.
  */
 async function loadSetupWhatsApp(request: Request) {
   try {
     const status = await fetchWhatsAppConnection(request);
     return { enabled: status.available, connected: status.status === 'connected' };
+  } catch {
+    return { enabled: true, connected: false, unknown: true };
+  }
+}
+
+/** The product draft cap for the approved plan; null before a plan is approved or when it can't be read. */
+async function loadProductDraftLimit(shop: string, billingApproved: boolean, planName: string | null) {
+  if (!billingApproved) return null;
+  try {
+    return await resolveProductDraftLimit(shop, planName);
   } catch {
     return null;
   }
@@ -83,6 +95,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const billingApproved =
       billingState.hasActivePayment || isBillingReady(overview.merchant.subscription_status);
 
+    const activeSubscription = billingState.appSubscriptions.find(
+      (s) => String(s.status).toUpperCase() === 'ACTIVE'
+    );
+    const activePlanName = activeSubscription?.name || overview.merchant.subscription_plan || null;
+
     // Once the plan is approved, Recete fills in the steps it can do itself.
     const autoSetupStarted = await runAutoSetupIfDue({
       request,
@@ -90,13 +107,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       overview,
       billingApproved,
       graphql: (query) => admin.graphql(query),
+      planName: activePlanName,
     });
     if (autoSetupStarted) overview = await fetchMerchantOverviewFromRequest(request);
-
-    const activeSubscription = billingState.appSubscriptions.find(
-      (s) => String(s.status).toUpperCase() === 'ACTIVE'
-    );
-    const activePlanName = activeSubscription?.name || overview.merchant.subscription_plan || null;
 
     return Response.json({
       merchantName: overview.merchant.name || shop.replace('.myshopify.com', ''),
@@ -108,6 +121,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       billingApproved,
       activePlanName,
       whatsapp: await loadSetupWhatsApp(request),
+      productDraftLimit: await loadProductDraftLimit(session.shop, billingApproved, activePlanName),
       autoSetupStarted,
     });
   } catch (error) {
@@ -147,6 +161,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           billingApproved,
           activePlanName: activePlanName2,
           whatsapp: await loadSetupWhatsApp(request),
+          productDraftLimit: await loadProductDraftLimit(session.shop, billingApproved, activePlanName2),
         });
       } catch (repairError) {
         console.error('[app-bootstrap] install sync repair failed', repairError);
@@ -173,6 +188,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           shop,
           subscriptionStatus: billingApproved ? 'active' : 'pending',
           billingApproved,
+          // The guide still needs the WhatsApp step while the store is provisioned.
+          whatsapp: await loadSetupWhatsApp(request),
         },
         { status: 202 }
       );
@@ -183,7 +200,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       session.shop,
       error instanceof Response ? `HTTP ${error.status}` : error instanceof Error ? error.message : error
     );
-    throw error;
+    // Redirects and 401s carry Shopify's re-auth flow; they must stay thrown.
+    if (error instanceof Response && (error.status === 401 || (error.status >= 300 && error.status < 400))) {
+      throw error;
+    }
+    // Anything else (a platform outage) used to be rethrown into the app-wide
+    // error boundary, replacing every page. The shell shows it inline with a retry.
+    return Response.json(
+      {
+        bootstrapFailed: true,
+        error: "Recete couldn't load your store data. This is usually temporary.",
+      },
+      { status: 503 }
+    );
   }
 };
 

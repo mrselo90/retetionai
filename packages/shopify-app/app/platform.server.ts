@@ -145,6 +145,10 @@ export interface ShopifyMerchantOverview {
       default_language?: string;
       /** When auto-setup ran (lib/autoSetup.server.ts). */
       auto_setup_at?: string;
+      /** When auto-setup started the product drafts job. */
+      auto_setup_products_at?: string;
+      /** Last auto-setup attempt at the product drafts, to throttle retries. */
+      auto_setup_products_tried_at?: string;
     };
   };
   integrations: Array<{
@@ -192,6 +196,10 @@ export interface MerchantSettingsRecord {
       default_language?: string;
       /** When auto-setup ran (lib/autoSetup.server.ts). */
       auto_setup_at?: string;
+      /** When auto-setup started the product drafts job. */
+      auto_setup_products_at?: string;
+      /** Last auto-setup attempt at the product drafts, to throttle retries. */
+      auto_setup_products_tried_at?: string;
     };
   };
 }

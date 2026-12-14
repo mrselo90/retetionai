@@ -11,6 +11,7 @@ import {
   buildSaveSetupForm,
 } from '../components/ProductSetupPanel';
 import { useActionToast, useEditProductInShopify } from '../lib/appBridge';
+import { useAppBootstrapData } from './app';
 import { handleProductAction } from '../lib/productActions.server';
 import { loadProductWorkspace } from '../lib/productWorkspace.server';
 import {
@@ -40,6 +41,8 @@ export default function ProductDetailPage() {
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const submit = useSubmit();
+  // AI drafts and answer previews answer 402 until the plan is approved.
+  const { bootstrapData } = useAppBootstrapData();
   const editInShopify = useEditProductInShopify();
   useActionToast(actionData?.ok && actionData.message ? actionData.message : null, actionData);
 
@@ -201,6 +204,7 @@ export default function ProductDetailPage() {
         isDeletingLocalSetup={isDeletingLocalSetup}
         isPreviewingAnswer={submitting && currentIntent === 'preview-answer'}
         onChangeDraft={(field, value) => setDraft((current) => ({ ...current, [field]: value }))}
+        aiLocked={bootstrapData?.billingApproved === false}
         onWorkflowUrlChange={setWorkflowUrl}
       />
     </AppPage>
