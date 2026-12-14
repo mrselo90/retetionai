@@ -177,6 +177,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         { status: 202 }
       );
     }
+    // Uncaught, this is an anonymous 500 in the logs.
+    console.error(
+      '[app-bootstrap] failed',
+      session.shop,
+      error instanceof Response ? `HTTP ${error.status}` : error instanceof Error ? error.message : error
+    );
     throw error;
   }
 };
