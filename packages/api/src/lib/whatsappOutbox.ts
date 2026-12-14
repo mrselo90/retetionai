@@ -10,7 +10,9 @@ export type WhatsAppOutboxMessageKind =
   | 'ai_upsell'
   | 'manual'
   | 'delivery_template'
-  | 'delivery_template_followup';
+  | 'delivery_template_followup'
+  // Sent instead of an AI reply once the plan's monthly AI chats are used up.
+  | 'limit_handoff';
 
 export interface SendTrackedWhatsAppMessageInput {
   merchantId: string;

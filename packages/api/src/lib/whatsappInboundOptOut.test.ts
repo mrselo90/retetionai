@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   conversationStatus: 'ai',
   paid: true,
+  allowance: null as { used: number; included: number } | null,
 }));
 
 function chain(table: string) {
@@ -38,6 +39,8 @@ vi.mock('./billing.js', () => ({ isSubscriptionPaid: vi.fn(async () => state.pai
 vi.mock('./merchantPlanFeatures.js', () => ({
   canMerchantUseAiVision: vi.fn(async () => false),
   recordMerchantPhotoAnalysis: vi.fn(),
+  getMerchantChatAllowance: vi.fn(async () => state.allowance),
+  isChatLimitReached: (a: { used: number; included: number } | null) => Boolean(a && a.used >= a.included),
 }));
 vi.mock('./aiVision.js', () => ({ analyzeCustomerImage: vi.fn() }));
 vi.mock('./whatsapp.js', () => ({ getEffectiveWhatsAppCredentials: vi.fn(async () => ({ provider: 'whatsmeow' })) }));
@@ -73,6 +76,7 @@ describe('a STOP takes effect on every path', () => {
   beforeEach(() => {
     state.conversationStatus = 'ai';
     state.paid = true;
+    state.allowance = null;
     vi.mocked(recordCustomerOptOut).mockReset();
     vi.mocked(generateAIResponse).mockReset();
     vi.mocked(sendTrackedWhatsAppMessage).mockReset().mockResolvedValue({ success: true } as never);
@@ -121,5 +125,34 @@ describe('a STOP takes effect on every path', () => {
     vi.mocked(generateAIResponse).mockResolvedValue({ intent: 'question', response: 'Two drops.' } as never);
     await processWhatsAppInboundEvent('in1');
     expect(recordCustomerOptOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('the monthly AI chat cap', () => {
+  beforeEach(() => {
+    state.conversationStatus = 'ai';
+    state.paid = true;
+    vi.mocked(generateAIResponse).mockReset();
+    vi.mocked(sendTrackedWhatsAppMessage).mockReset().mockResolvedValue({ success: true } as never);
+  });
+
+  it('hands the customer to the store team once the chats are used up', async () => {
+    state.allowance = { used: 150, included: 150 };
+    inbound('How do I use the serum?');
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'processed_chat_limit_handoff' });
+    expect(generateAIResponse).not.toHaveBeenCalled();
+    expect(sendTrackedWhatsAppMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ messageKind: 'limit_handoff', text: expect.stringContaining('get back to you') })
+    );
+  });
+
+  it("answers with the AI while chats are left, or when the allowance can't be read", async () => {
+    vi.mocked(generateAIResponse).mockResolvedValue({ intent: 'question', response: 'Two drops.' } as never);
+    state.allowance = { used: 149, included: 150 };
+    inbound('How do I use the serum?');
+    await processWhatsAppInboundEvent('in1');
+    state.allowance = null;
+    await processWhatsAppInboundEvent('in1');
+    expect(generateAIResponse).toHaveBeenCalledTimes(2);
   });
 });

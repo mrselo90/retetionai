@@ -10,6 +10,8 @@ vi.mock('./aiAgent.js', () => ({ generateAIResponse: vi.fn() }));
 vi.mock('./merchantPlanFeatures.js', () => ({
   canMerchantUseAiVision: vi.fn(),
   recordMerchantPhotoAnalysis: vi.fn(),
+  getMerchantChatAllowance: vi.fn(async () => null),
+  isChatLimitReached: vi.fn(() => false),
 }));
 vi.mock('./aiVision.js', () => ({ analyzeCustomerImage: vi.fn() }));
 vi.mock('./whatsapp.js', () => ({ getEffectiveWhatsAppCredentials: vi.fn() }));

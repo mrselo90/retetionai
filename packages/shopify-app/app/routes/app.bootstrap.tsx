@@ -3,6 +3,7 @@ import type { LoaderFunctionArgs } from 'react-router';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { isBillingReady } from '../lib/billingStatus';
 import { resolveProductDraftLimit, runAutoSetupIfDue } from '../lib/autoSetup.server';
+import { getPlanSnapshotByDomain } from '../services/planService.server';
 import {
   fetchMerchantOverviewFromRequest,
   fetchWhatsAppConnection,
@@ -25,6 +26,17 @@ async function loadSetupWhatsApp(request: Request) {
 }
 
 /** The product draft cap for the approved plan; null before a plan is approved or when it can't be read. */
+/** This month's AI chats against the plan's allowance; null before a plan or on error. */
+async function loadChatUsage(shop: string, billingApproved: boolean) {
+  if (!billingApproved) return null;
+  try {
+    const plan = await getPlanSnapshotByDomain(shop);
+    return { used: plan.chatsSentThisMonth, included: plan.includedChats };
+  } catch {
+    return null;
+  }
+}
+
 async function loadProductDraftLimit(shop: string, billingApproved: boolean, planName: string | null) {
   if (!billingApproved) return null;
   try {
@@ -122,6 +134,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       activePlanName,
       whatsapp: await loadSetupWhatsApp(request),
       productDraftLimit: await loadProductDraftLimit(session.shop, billingApproved, activePlanName),
+      chatUsage: await loadChatUsage(session.shop, billingApproved),
       autoSetupStarted,
     });
   } catch (error) {

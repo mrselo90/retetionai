@@ -8,7 +8,12 @@ import {
   updateConversationState,
 } from './conversation.js';
 import { generateAIResponse } from './aiAgent.js';
-import { canMerchantUseAiVision, recordMerchantPhotoAnalysis } from './merchantPlanFeatures.js';
+import {
+  canMerchantUseAiVision,
+  getMerchantChatAllowance,
+  isChatLimitReached,
+  recordMerchantPhotoAnalysis,
+} from './merchantPlanFeatures.js';
 import { analyzeCustomerImage } from './aiVision.js';
 import { getEffectiveWhatsAppCredentials, type WhatsAppWebhookMessage } from './whatsapp.js';
 import { sendTrackedWhatsAppMessage } from './whatsappOutbox.js';
@@ -71,6 +76,16 @@ const UNKNOWN_SENDER_REPLY: Record<SupportedLanguage, string> = {
   hu: 'Üdvözöljük! Miben segíthetünk? Kérjük, adja meg a rendelésszámát.',
   de: 'Hallo! Wie können wir Ihnen helfen? Bitte teilen Sie uns Ihre Bestellnummer mit.',
   el: 'Γεια σας! Πώς μπορούμε να σας βοηθήσουμε; Παρακαλούμε στείλτε μας τον αριθμό της παραγγελίας σας.',
+};
+
+// Sent when the plan's monthly AI chats are used up; the thread goes to the
+// store's manual queue.
+const TEAM_WILL_REPLY: Record<SupportedLanguage, string> = {
+  tr: 'Mesajınızı aldık. Mağaza ekibimiz en kısa sürede size dönecek.',
+  en: 'Thanks, we got your message. Someone from the store will get back to you shortly.',
+  hu: 'Köszönjük, megkaptuk az üzenetét. Az üzlet munkatársa hamarosan válaszol Önnek.',
+  de: 'Danke, wir haben Ihre Nachricht erhalten. Jemand aus dem Shop meldet sich in Kürze bei Ihnen.',
+  el: 'Ευχαριστούμε, λάβαμε το μήνυμά σας. Κάποιος από το κατάστημα θα σας απαντήσει σύντομα.',
 };
 
 const AI_UNAVAILABLE_REPLY: Record<SupportedLanguage, string> = {
@@ -301,6 +316,42 @@ export async function processWhatsAppInboundEvent(
         processed_at: new Date().toISOString(),
       });
       return { result: 'processed_human_mode_no_ai' };
+    }
+
+    // The plan's monthly AI chats are used up: one short "the team will reply"
+    // message, and the thread goes to the manual queue (later messages then
+    // stop at the human-mode check above).
+    if (isChatLimitReached(await getMerchantChatAllowance(merchantId))) {
+      const handoffText = await firstContactText(
+        TEAM_WILL_REPLY[detectLanguage(userMessageForConversation)] ?? TEAM_WILL_REPLY.en
+      );
+      const handoffSend = await sendTrackedWhatsAppMessage({
+        merchantId,
+        inboundEventId: inbound.id,
+        conversationId,
+        userId: user.userId,
+        to: phone,
+        text: handoffText,
+        previewUrl: false,
+        messageKind: 'limit_handoff',
+        credentials,
+      });
+      if (handoffSend.success) {
+        await addMessageToConversation(conversationId, 'assistant', handoffText);
+      }
+      await serviceClient
+        .from('conversations')
+        .update({
+          escalation_status: 'pending',
+          escalation_requested_at: new Date().toISOString(),
+          conversation_status: 'human',
+        })
+        .eq('id', conversationId);
+      await setInboundStatus(inbound.id, 'processed', {
+        last_error: null,
+        processed_at: new Date().toISOString(),
+      });
+      return { result: 'processed_chat_limit_handoff' };
     }
 
     if (isImageMessage) {
