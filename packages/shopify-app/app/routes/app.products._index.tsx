@@ -230,6 +230,10 @@ export default function ProductsPage() {
 
   const needsAction = data.totals.needs_setup + data.totals.needs_ai_answers;
   const allReady = data.totals.all > 0 && data.totals.ready === data.totals.all;
+  // An empty Shopify catalog: nothing here can be set up until products exist there.
+  const noProducts = data.totals.all === 0 && !data.dataUnavailable;
+  // AI drafting answers 402 until the plan is approved; say so instead.
+  const aiLocked = shellBootstrap?.billingApproved === false;
   const setupComplete = Boolean(
     shellBootstrap?.overview && shellSetupProgress(shellBootstrap.overview, shellBootstrap).setupComplete
   );
@@ -238,9 +242,11 @@ export default function ProductsPage() {
     <AppPage
       heading="Products"
       subtitle={
-        needsAction > 0
-          ? `${needsAction} product${needsAction === 1 ? '' : 's'} need action · ${data.totals.ready} of ${data.totals.all} ready`
-          : `All ${data.totals.all} products are ready.`
+        noProducts
+          ? 'No products in your Shopify store yet.'
+          : needsAction > 0
+            ? `${needsAction} product${needsAction === 1 ? '' : 's'} need action · ${data.totals.ready} of ${data.totals.all} ready`
+            : `All ${data.totals.all} products are ready.`
       }
       primaryAction={
         bulkDraftRunning && bulkJobText
@@ -255,12 +261,24 @@ export default function ProductsPage() {
                 content: `Draft all with AI (${Math.min(data.needsGuidanceIds.length, BULK_DRAFT_LIMIT)})`,
                 onAction: () => submitBulk('bulk-draft', data.needsGuidanceIds),
                 loading: isStartingBulkDraft || undefined,
-                disabled: busy || undefined,
+                disabled: busy || aiLocked || undefined,
               }
             : undefined
       }
       secondaryActions={[{ content: 'Add manual source', onAction: () => shopify.modal.show(MANUAL_SOURCE_MODAL_ID) }]}
     >
+      {aiLocked && !noProducts ? (
+        <s-banner tone="info" heading="Pick a plan to draft with AI">
+          <s-paragraph>
+            AI drafts and answers start once your plan is approved. You can write instructions
+            yourself meanwhile.
+          </s-paragraph>
+          <s-button slot="secondary-actions" onClick={() => navigate('/app/billing')}>
+            Pick a plan
+          </s-button>
+        </s-banner>
+      ) : null}
+
       {data.catalogTruncated ? (
         <s-banner tone="warning" heading="Showing your first products only">
           <s-paragraph>
@@ -325,58 +343,71 @@ export default function ProductsPage() {
       ) : null}
 
       <s-section padding="none" accessibilityLabel="Products">
-        <s-grid gap="small-300" padding="base">
-          {/* Filter tabs: counts follow the current search. */}
-          <s-stack direction="inline" gap="small-200">
-            {PRODUCT_TABS.map((tab) => (
-              <s-button
-                key={tab}
-                variant={data.tab === tab ? 'secondary' : 'tertiary'}
-                accessibilityLabel={`${PRODUCT_TAB_LABELS[tab]}: ${data.tabCounts[tab]} products`}
-                onClick={() => updateView({ tab })}
-              >
-                {`${PRODUCT_TAB_LABELS[tab]} (${data.tabCounts[tab]})`}
-              </s-button>
-            ))}
-          </s-stack>
-          <s-search-field
-            label="Search products"
-            labelAccessibilityVisibility="exclusive"
-            autocomplete="off"
-            placeholder="Search by product title, handle, or vendor"
-            value={searchInput}
-            onInput={(event) => setSearchInput(event.currentTarget.value)}
-          />
-          {selectedIds.length > 0 ? (
-            <s-box padding="small" background="subdued" borderRadius="base">
-              <s-grid gridTemplateColumns="1fr auto" gap="small-300" alignItems="center">
-                <s-text>{`${selectedIds.length} selected`}</s-text>
-                <s-stack direction="inline" gap="small-200">
-                  <s-button
-                    disabled={!selectedNeedingGuidance.length || busy || bulkDraftRunning || undefined}
-                    loading={isStartingBulkDraft || undefined}
-                    accessibilityLabel="Draft instructions with AI for selected products without instructions"
-                    onClick={() => submitBulk('bulk-draft', selectedNeedingGuidance)}
-                  >
-                    {`Draft with AI (${selectedNeedingGuidance.length})`}
-                  </s-button>
-                  <s-button
-                    disabled={busy || bulkDraftRunning || undefined}
-                    loading={isBulkPreparing || undefined}
-                    onClick={() => submitBulk('bulk-prepare', selectedIds)}
-                  >
-                    Update AI
-                  </s-button>
-                  <s-button variant="tertiary" onClick={() => setSelectedIds([])}>
-                    Clear
-                  </s-button>
-                </s-stack>
-              </s-grid>
-            </s-box>
-          ) : null}
-        </s-grid>
+        {noProducts ? null : (
+          <s-grid gap="small-300" padding="base">
+            {/* Filter tabs: counts follow the current search. */}
+            <s-stack direction="inline" gap="small-200">
+              {PRODUCT_TABS.map((tab) => (
+                <s-button
+                  key={tab}
+                  variant={data.tab === tab ? 'secondary' : 'tertiary'}
+                  accessibilityLabel={`${PRODUCT_TAB_LABELS[tab]}: ${data.tabCounts[tab]} products`}
+                  onClick={() => updateView({ tab })}
+                >
+                  {`${PRODUCT_TAB_LABELS[tab]} (${data.tabCounts[tab]})`}
+                </s-button>
+              ))}
+            </s-stack>
+            <s-search-field
+              label="Search products"
+              labelAccessibilityVisibility="exclusive"
+              autocomplete="off"
+              placeholder="Search by product title, handle, or vendor"
+              value={searchInput}
+              onInput={(event) => setSearchInput(event.currentTarget.value)}
+            />
+            {selectedIds.length > 0 ? (
+              <s-box padding="small" background="subdued" borderRadius="base">
+                <s-grid gridTemplateColumns="1fr auto" gap="small-300" alignItems="center">
+                  <s-text>{`${selectedIds.length} selected`}</s-text>
+                  <s-stack direction="inline" gap="small-200">
+                    <s-button
+                      disabled={!selectedNeedingGuidance.length || busy || bulkDraftRunning || aiLocked || undefined}
+                      loading={isStartingBulkDraft || undefined}
+                      accessibilityLabel="Draft instructions with AI for selected products without instructions"
+                      onClick={() => submitBulk('bulk-draft', selectedNeedingGuidance)}
+                    >
+                      {`Draft with AI (${selectedNeedingGuidance.length})`}
+                    </s-button>
+                    <s-button
+                      disabled={busy || bulkDraftRunning || aiLocked || undefined}
+                      loading={isBulkPreparing || undefined}
+                      onClick={() => submitBulk('bulk-prepare', selectedIds)}
+                    >
+                      Update AI
+                    </s-button>
+                    <s-button variant="tertiary" onClick={() => setSelectedIds([])}>
+                      Clear
+                    </s-button>
+                  </s-stack>
+                </s-grid>
+              </s-box>
+            ) : null}
+          </s-grid>
+        )}
 
-        {data.items.length === 0 ? (
+        {noProducts ? (
+          <s-grid gap="small-200" padding="large" justifyItems="center">
+            <s-heading>Add your products in Shopify first</s-heading>
+            <s-paragraph color="subdued">
+              Recete writes usage instructions for the products in your Shopify store. Once you add
+              some, they show up here.
+            </s-paragraph>
+            <s-button variant="primary" href="shopify://admin/products/new" target="_top">
+              Add a product in Shopify
+            </s-button>
+          </s-grid>
+        ) : data.items.length === 0 ? (
           <s-grid gap="small-200" padding="large" justifyItems="center">
             <s-heading>No products match this view</s-heading>
             <s-paragraph color="subdued">Try a different tab or search term.</s-paragraph>

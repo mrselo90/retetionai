@@ -3,11 +3,18 @@ import { useFetcher, useLocation, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { SectionCard, ShellPage } from '../components/shell-ui';
-import { getSetupProgress, REQUIRED_STEP_INFO, type SetupStepKey } from '../lib/setupProgress';
+import {
+  getSetupProgress,
+  REQUIRED_STEP_INFO,
+  type SetupStepKey,
+  type SetupWhatsApp,
+} from '../lib/setupProgress';
 import type { BulkDraftStatus } from '../lib/bulkDraft.server';
 import type { ShopifyMerchantOverview } from '../platform.server';
 import { extractPlatformErrorMessage, triggerTestOrderFlow } from '../platform.server';
 import { useAppBootstrapData } from './app';
+import { STARTING_PRICE } from '../lib/planTiers';
+import { BULK_DRAFT_LIMIT } from '../lib/productWorkspace';
 import { useActionToast, useReviewRequest } from '../lib/appBridge';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 
@@ -25,6 +32,8 @@ type SetupStep = {
   estimateMinutes: number;
   /** Recete is doing this step itself (lib/autoSetup.server.ts): no Start button. */
   automatic?: boolean;
+  /** A Shopify admin page this step needs first, e.g. adding products. */
+  externalAction?: { label: string; href: string };
 };
 
 // Per-step time estimates (minutes). Used for "X minutes left" hint.
@@ -76,7 +85,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function Index() {
-  const { bootstrapData, bootstrapError, shellLoading, bulkDraft } = useAppBootstrapData();
+  const { bootstrapData, bootstrapError, shellLoading, retryBootstrap, bulkDraft } = useAppBootstrapData();
   const location = useLocation();
   const data = bootstrapData?.overview;
 
@@ -91,6 +100,11 @@ export default function Index() {
                 ? 'Preparing your setup workspace…'
                 : 'Setup data is not ready yet. Refresh if this persists.'}
           </s-paragraph>
+          {bootstrapError ? (
+            <s-stack direction="inline" paddingBlockStart="small">
+              <s-button onClick={retryBootstrap}>Try again</s-button>
+            </s-stack>
+          ) : null}
         </s-section>
       </ShellPage>
     );
@@ -102,9 +116,11 @@ export default function Index() {
   return (
     <SetupOverview
       data={data}
-      storePending={Boolean(bootstrapData?.pending)}
+      // Once the shell gives up polling it shows its own banner instead.
+      storePending={Boolean(bootstrapData?.pending) && !bootstrapError}
       billingApproved={bootstrapData?.billingApproved}
       whatsapp={bootstrapData?.whatsapp}
+      productDraftLimit={bootstrapData?.productDraftLimit ?? null}
       merchantName={bootstrapData?.merchantName || ''}
       justSavedMessaging={justSavedMessaging}
       bulkDraft={bulkDraft}
@@ -126,12 +142,14 @@ function SetupOverview({
   justSavedMessaging,
   storePending,
   bulkDraft,
+  productDraftLimit,
 }: {
   data: ShopifyMerchantOverview;
   storePending?: boolean;
   bulkDraft?: BulkDraftStatus | null;
   billingApproved?: boolean;
-  whatsapp?: { enabled: boolean; connected: boolean } | null;
+  whatsapp?: SetupWhatsApp;
+  productDraftLimit: number | null;
   merchantName: string;
   justSavedMessaging?: boolean;
 }) {
@@ -152,13 +170,28 @@ function SetupOverview({
   const draftingProducts = Boolean(bulkDraft?.running && bulkDraft.kind === 'draft');
   const productsAutomatic = draftingProducts || (!progress.hasBilling && !progress.hasProducts);
   const messagingAutomatic = !progress.hasBilling && !progress.hasMessagingConfigured;
+  // How many products auto-setup drafts: the plan's cap once approved
+  // (min of BULK_DRAFT_LIMIT and its product limit), else the most it drafts.
+  const draftCount = productDraftLimit ?? BULK_DRAFT_LIMIT;
+  // Auto-setup tried the products and found none to draft: most likely an
+  // empty Shopify catalog. It tries again every few minutes.
+  const persona = data.settings?.personaSettings;
+  const noShopifyProducts =
+    progress.hasBilling &&
+    !progress.hasProducts &&
+    !draftingProducts &&
+    Boolean(persona?.auto_setup_products_tried_at) &&
+    !persona?.auto_setup_products_at;
   const productsDescription = draftingProducts
     ? `Recete is writing usage instructions for your products: ${bulkDraft!.finished} of ${bulkDraft!.total} done. You can link WhatsApp meanwhile.`
-    : productsAutomatic
-      ? 'Recete writes usage instructions for your first 50 products once you pick a plan. You can review and edit them on the Products page.'
-      : progress.hasProducts
-        ? `Usage instructions for ${productCountLabel} products, so Recete can answer customer questions. You can review and edit them on the Products page.`
-        : `Add usage instructions for ${productCountLabel} products so Recete can answer customer questions.`;
+    : noShopifyProducts
+      ? `Recete found no products to draft yet. Add your products in Shopify first; Recete checks again every few minutes and writes instructions for your first ${draftCount}.`
+      : productsAutomatic
+        ? // Only before a plan is approved: the count depends on the plan.
+          `Recete writes usage instructions for your first products (up to ${draftCount}, depending on your plan) once you pick a plan. You can review and edit them on the Products page.`
+        : progress.hasProducts
+          ? `Usage instructions for ${productCountLabel} products, so Recete can answer customer questions. You can review and edit them on the Products page.`
+          : `Add usage instructions for ${productCountLabel} products so Recete can answer customer questions.`;
   const messagingDescription = messagingAutomatic
     ? "Recete uses your store's name and language once you pick a plan, and the welcome message lists the usage notes of what the customer ordered. You can change it any time."
     : progress.hasMessagingConfigured
@@ -169,7 +202,7 @@ function SetupOverview({
     {
       id: 'billing',
       title: REQUIRED_STEP_INFO.billing.title,
-      description: 'Choose a plan and approve billing in Shopify.',
+      description: `Choose a plan, from ${STARTING_PRICE}, and approve billing in Shopify.`,
       to: REQUIRED_STEP_INFO.billing.path,
       icon: 'cart' as const,
       status: statusFor(progress.hasBilling, progress.nextStep === 'billing'),
@@ -181,8 +214,9 @@ function SetupOverview({
           {
             id: 'whatsapp' as const,
             title: REQUIRED_STEP_INFO.whatsapp.title,
-            description:
-              "Link your store's own WhatsApp number by scanning a QR code, like WhatsApp Web. Customer messages are sent from it.",
+            description: progress.whatsappUnknown
+              ? "We couldn't check your WhatsApp connection just now. Open the step to see its status, or reload this page."
+              : "Link your store's own WhatsApp number by scanning a QR code, like WhatsApp Web. Customer messages are sent from it.",
             to: REQUIRED_STEP_INFO.whatsapp.path,
             icon: 'chat' as const,
             status: statusFor(progress.hasWhatsApp, progress.nextStep === 'whatsapp'),
@@ -196,6 +230,9 @@ function SetupOverview({
       description: productsDescription,
       to: REQUIRED_STEP_INFO.products.path,
       icon: 'catalog-product' as const,
+      externalAction: noShopifyProducts
+        ? { label: 'Add products in Shopify', href: 'shopify://admin/products/new' }
+        : undefined,
       status: statusFor(progress.hasProducts, progress.nextStep === 'products'),
       estimateMinutes: productsAutomatic ? 0 : STEP_ESTIMATES.products,
       automatic: productsAutomatic,
@@ -279,12 +316,15 @@ function SetupOverview({
       ) : null}
 
       {/* ── Save feedback, after returning from the welcome-message step ── */}
+      {/* Only promise WhatsApp messages when a number is linked: setup can be
+          complete without one while connecting is not available. */}
       {justSavedMessaging && setupComplete ? (
         <s-banner tone="success">
           <s-paragraph>
             <s-text type="strong">
-              🎉 Setup complete — Recete is live! Your customers will now receive a WhatsApp message
-              after delivery.
+              {progress.hasWhatsApp
+                ? '🎉 Setup complete — Recete is live! Your customers will now receive a WhatsApp message after delivery.'
+                : 'Setup complete. Customers start getting messages after delivery once a WhatsApp number is connected.'}
             </s-text>
           </s-paragraph>
         </s-banner>
@@ -294,9 +334,19 @@ function SetupOverview({
           (App Home composition); afterwards the live summary card. */}
       {setupComplete ? (
         <SectionCard
-          title="🎉 Recete is live"
-          subtitle="Ready to send your first customer message."
-          badge={<s-badge tone="success">Ready to go live</s-badge>}
+          title={progress.hasWhatsApp ? '🎉 Recete is live' : 'Setup complete'}
+          subtitle={
+            progress.hasWhatsApp
+              ? 'Ready to send your first customer message.'
+              : 'Connect a WhatsApp number to start messaging customers.'
+          }
+          badge={
+            progress.hasWhatsApp ? (
+              <s-badge tone="success">Ready to go live</s-badge>
+            ) : (
+              <s-badge tone="warning">No WhatsApp number</s-badge>
+            )
+          }
         >
           <s-stack direction="inline" gap="small-200">
             <s-button variant="primary" icon="view" onClick={() => navigate('/app/dashboard')}>
@@ -315,6 +365,10 @@ function SetupOverview({
           minutesLeft={minutesLeft}
         />
       )}
+
+      {/* Before the plan: show what Recete does, so a merchant deciding whether
+          to pay sees the product, not only a checklist. */}
+      {!progress.hasBilling ? <HowItWorksCard /> : null}
 
       {/* Once WhatsApp is linked a store can try the real message at any point
           of setup; the optional "Run a test order" step covers it otherwise. */}
@@ -441,13 +495,19 @@ function SetupGuide({
                       <s-paragraph color="subdued">
                         {done
                           ? 'Done'
-                          : step.automatic
+                          : step.automatic && !step.externalAction
                             ? 'Recete does this for you'
                             : `About ${step.estimateMinutes} min`}
                       </s-paragraph>
                       {done && (step.id === 'messaging' || step.id === 'products') ? (
                         <s-stack direction="inline">
                           <s-button onClick={() => navigate(step.to)}>Review</s-button>
+                        </s-stack>
+                      ) : !done && step.externalAction ? (
+                        <s-stack direction="inline">
+                          <s-button variant="primary" href={step.externalAction.href} target="_top">
+                            {step.externalAction.label}
+                          </s-button>
                         </s-stack>
                       ) : done || step.automatic ? null : (
                         <s-stack direction="inline">
@@ -468,6 +528,58 @@ function SetupGuide({
         </s-box>
       </s-grid>
     </s-section>
+  );
+}
+
+/**
+ * What Recete does, before the merchant pays: a static example of the
+ * WhatsApp exchange a customer has after delivery.
+ */
+const EXAMPLE_EXCHANGE: ReadonlyArray<{ from: 'recete' | 'customer'; label: string; text: string }> = [
+  {
+    from: 'recete',
+    label: 'Recete · after delivery',
+    text: 'Hi Emma, your Vitamin C Serum has arrived! Tip: use 2–3 drops on dry skin in the morning, before sunscreen.',
+  },
+  { from: 'customer', label: 'Customer', text: 'Can I use it with my retinol cream?' },
+  {
+    from: 'recete',
+    label: 'Recete',
+    text: 'Yes, just not at the same time: the serum in the morning, retinol at night. Together they can irritate the skin.',
+  },
+];
+
+function HowItWorksCard() {
+  return (
+    <SectionCard
+      title="How Recete works"
+      subtitle="After delivery, Recete messages your customer on WhatsApp with how to use what they bought, then answers their questions from your product instructions."
+    >
+      <s-stack gap="small-200">
+        {EXAMPLE_EXCHANGE.map((message) => (
+          <s-grid
+            key={message.text}
+            gridTemplateColumns={message.from === 'customer' ? '1fr 4fr' : '4fr 1fr'}
+          >
+            {message.from === 'customer' ? <s-box /> : null}
+            <s-box
+              padding="small"
+              borderRadius="base"
+              border={message.from === 'customer' ? 'base' : 'none'}
+              background={message.from === 'customer' ? 'base' : 'subdued'}
+            >
+              <s-stack gap="small-300">
+                <s-text color="subdued">{message.label}</s-text>
+                <s-text>{message.text}</s-text>
+              </s-stack>
+            </s-box>
+          </s-grid>
+        ))}
+      </s-stack>
+      <s-paragraph color="subdued">
+        {`Plans start at ${STARTING_PRICE}. Pick one to turn this on for your store.`}
+      </s-paragraph>
+    </SectionCard>
   );
 }
 

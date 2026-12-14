@@ -31,13 +31,22 @@ export const REQUIRED_STEP_INFO: Record<
 // Optional steps: shown in a separate "Polish your setup" section. Don't gate dashboard access.
 export const OPTIONAL_SETUP_STEPS: ReadonlyArray<SetupStepKey> = ['orders'] as const;
 
-/** From /app/bootstrap: whether connecting is available, and whether it is done. */
-export type SetupWhatsApp = { enabled: boolean; connected: boolean } | null | undefined;
+/**
+ * From /app/bootstrap: whether connecting is available, and whether it is done.
+ * `unknown`: the status call failed. The step then stays in the list, not done,
+ * so a failed call can never make setup read as complete without a number.
+ */
+export type SetupWhatsApp =
+  | { enabled: boolean; connected: boolean; unknown?: boolean }
+  | null
+  | undefined;
 
 export type SetupProgress = {
   hasBilling: boolean;
   hasWhatsApp: boolean;
   whatsappRequired: boolean;
+  /** The WhatsApp status could not be read. */
+  whatsappUnknown: boolean;
   hasProducts: boolean;
   hasMessagingConfigured: boolean;
   hasOrders: boolean;
@@ -85,8 +94,9 @@ export function getSetupProgress(
   );
   const hasOrders = (overview.metrics.totalOrders || 0) > 0;
 
-  const whatsappRequired = Boolean(whatsapp?.enabled);
-  const hasWhatsApp = Boolean(whatsapp?.connected);
+  const whatsappUnknown = Boolean(whatsapp?.unknown);
+  const whatsappRequired = Boolean(whatsapp?.enabled) || whatsappUnknown;
+  const hasWhatsApp = Boolean(whatsapp?.connected) && !whatsappUnknown;
 
   const statusByKey: Record<SetupStepKey, boolean> = {
     billing: hasBilling,
@@ -106,6 +116,7 @@ export function getSetupProgress(
     hasBilling,
     hasWhatsApp,
     whatsappRequired,
+    whatsappUnknown,
     hasProducts,
     hasMessagingConfigured,
     hasOrders,

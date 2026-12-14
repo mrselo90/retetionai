@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
-import { useFetcher, useSubmit } from 'react-router';
+import { useFetcher, useNavigate, useSubmit } from 'react-router';
 import type { ProductStepOutcome } from '../platform.server';
 import {
   buildKnowledgeSummary,
@@ -64,6 +64,7 @@ export function ProductSetupMain({
   isPreviewingAnswer,
   onChangeDraft,
   onWorkflowUrlChange,
+  aiLocked = false,
 }: {
   row: WorkspaceRow;
   draft: MappingDraft;
@@ -77,8 +78,11 @@ export function ProductSetupMain({
   isPreviewingAnswer: boolean;
   onChangeDraft: (field: keyof MappingDraft, value: string) => void;
   onWorkflowUrlChange: (value: string) => void;
+  /** No approved plan yet: AI drafts and answers would get a 402, so they wait. */
+  aiLocked?: boolean;
 }) {
   const submit = useSubmit();
+  const navigate = useNavigate();
   // Separate from the page's main form so a draft never replaces the page's
   // action result (save messages, errors) and never saves anything by itself.
   const draftFetcher = useFetcher<ActionResult>();
@@ -138,7 +142,7 @@ export function ProductSetupMain({
   }
 
   function submitPreviewAnswer() {
-    if (!row.localProduct || isPreviewingAnswer || processRunning) return;
+    if (!row.localProduct || isPreviewingAnswer || processRunning || aiLocked) return;
     const formData = new FormData();
     formData.set('intent', 'preview-answer');
     formData.set('productId', row.localProduct.id);
@@ -173,10 +177,25 @@ export function ProductSetupMain({
                 What customers should do after delivery: first use or setup, care, what to avoid.
               </s-paragraph>
             </s-stack>
-            <s-button onClick={requestAiDraft} loading={isDrafting} disabled={processRunning}>
+            <s-button onClick={requestAiDraft} loading={isDrafting} disabled={processRunning || aiLocked}>
               {draft.usage_instructions.trim() ? 'Rewrite with AI' : 'Write it for me'}
             </s-button>
           </s-grid>
+          {aiLocked ? (
+            <s-paragraph color="subdued">
+              AI drafts start once your plan is approved. You can write the instructions yourself
+              meanwhile.{' '}
+              <s-link
+                href="/app/billing"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate('/app/billing');
+                }}
+              >
+                Pick a plan
+              </s-link>
+            </s-paragraph>
+          ) : null}
           {aiDrafted ? (
             <s-banner tone="info">
               <s-paragraph>
@@ -262,7 +281,7 @@ export function ProductSetupMain({
                 <s-button
                   variant="secondary"
                   loading={isPreviewingAnswer}
-                  disabled={!row.localProduct || processRunning}
+                  disabled={!row.localProduct || processRunning || aiLocked}
                   onClick={submitPreviewAnswer}
                 >
                   {previewAnswer ? 'Regenerate answer' : 'Generate answer'}
@@ -271,9 +290,11 @@ export function ProductSetupMain({
               <s-box padding="small" background="subdued" borderRadius="base">
                 <s-paragraph color="subdued">
                   {previewAnswer ||
-                    (row.localProduct
-                      ? 'Generate a preview to inspect the response.'
-                      : 'Save this product first, then preview an answer.')}
+                    (aiLocked
+                      ? 'Answer previews start once your plan is approved.'
+                      : row.localProduct
+                        ? 'Generate a preview to inspect the response.'
+                        : 'Save this product first, then preview an answer.')}
                 </s-paragraph>
               </s-box>
             </s-stack>

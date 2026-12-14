@@ -77,4 +77,25 @@ describe('fetchFullShopifyCatalog', () => {
     await fetchFullShopifyCatalog(request());
     expect(fetchShopifyCatalog).toHaveBeenCalledTimes(4);
   });
+
+  it('never caches a capped fetch as the full catalog', async () => {
+    fetchShopifyCatalog.mockImplementation(async (_req, input: { after?: string }) => {
+      const start = input.after ? Number(input.after.split('-')[1]) : 0;
+      return page(start, 250, start < 500);
+    });
+
+    const capped = await fetchFullShopifyCatalog(request('shop-d.myshopify.com'), { maxProducts: 50 });
+    expect(capped.products).toHaveLength(50);
+
+    const full = await fetchFullShopifyCatalog(request('shop-d.myshopify.com'));
+    expect(full.products).toHaveLength(750);
+    expect(full.truncated).toBe(false);
+
+    // A capped fetch may reuse the cached full catalog.
+    const calls = fetchShopifyCatalog.mock.calls.length;
+    const again = await fetchFullShopifyCatalog(request('shop-d.myshopify.com'), { maxProducts: 50 });
+    expect(again.products).toHaveLength(50);
+    expect(again.truncated).toBe(true);
+    expect(fetchShopifyCatalog).toHaveBeenCalledTimes(calls);
+  });
 });

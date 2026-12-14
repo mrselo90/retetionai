@@ -22,7 +22,8 @@ import { POLARIS_URL } from '../lib/polaris';
 import { PageBannerContext } from '../components/shell-ui';
 import { EmbeddedSessionTokenBoundary } from '../components/EmbeddedSessionTokenBoundary';
 import { isBillingReady } from '../lib/billingStatus';
-import { getSetupProgress, REQUIRED_STEP_INFO } from '../lib/setupProgress';
+import { getSetupProgress, REQUIRED_STEP_INFO, type SetupWhatsApp } from '../lib/setupProgress';
+import { SUPPORT_EMAIL, supportMailto } from '../lib/support';
 import type { ShopifyMerchantOverview } from '../platform.server';
 
 const navItems = [
@@ -96,15 +97,26 @@ export type AppBootstrapData = {
   activePlanName?: string | null;
   // Set by /app/bootstrap while the platform is still provisioning a fresh install.
   pending?: boolean;
-  whatsapp?: { enabled: boolean; connected: boolean } | null;
+  whatsapp?: SetupWhatsApp;
+  /** Products auto-setup drafts on this plan; null before a plan is approved. */
+  productDraftLimit?: number | null;
   /** This load started auto-setup (lib/autoSetup.server.ts). */
   autoSetupStarted?: boolean;
 };
+
+/** /app/bootstrap's answer when the platform could not be reached. */
+type BootstrapFailure = { bootstrapFailed: true; error: string };
+
+function isBootstrapFailure(value: unknown): value is BootstrapFailure {
+  return Boolean(value && typeof value === 'object' && 'bootstrapFailed' in value);
+}
 
 export type AppBootstrapContext = {
   bootstrapData: AppBootstrapData | null;
   bootstrapError: string | null;
   shellLoading: boolean;
+  /** Loads /app/bootstrap again and restarts the pending poll. */
+  retryBootstrap: () => void;
   /** The "Draft all with AI" job, followed on every page (lib/bulkDraftWatcher.ts). */
   bulkDraft: BulkDraftStatus | null;
   refreshBulkDraft: () => void;
@@ -128,7 +140,12 @@ export function shellSetupProgress(
   return getSetupProgress(overview, bootstrapData?.billingApproved, bootstrapData?.whatsapp);
 }
 
+// While a fresh install is provisioned: poll from 3s, backing off to 15s, and
+// stop after a minute with a message instead of polling for as long as the
+// tab stays open.
 const BOOTSTRAP_POLL_MS = 3_000;
+const BOOTSTRAP_POLL_MAX_MS = 15_000;
+const BOOTSTRAP_POLL_GIVE_UP_MS = 60_000;
 
 export default function App() {
   const { apiKey } = useLoaderData<typeof loader>();
@@ -144,8 +161,12 @@ function AppShell() {
   const location = useLocation();
   const navigation = useNavigation();
 
-  const fetcher = useFetcher<AppBootstrapData>();
+  const fetcher = useFetcher<AppBootstrapData | BootstrapFailure>();
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  // The last good bootstrap: a failed refresh keeps the pages on it.
+  const [lastGood, setLastGood] = useState<AppBootstrapData | null>(null);
+  const [pollGaveUp, setPollGaveUp] = useState(false);
+  const [pollRun, setPollRun] = useState(0);
   const { bulkDraft, refreshBulkDraft } = useBulkDraftWatcher();
 
   // The listeners below outlive the render that created them, so they read the
@@ -186,22 +207,42 @@ function AppShell() {
     };
   }, [load]);
 
+  const latest = fetcher.data;
+  const latestFailed = isBootstrapFailure(latest);
+  // Adjusted during render: keep the newest good data, flag the first load.
+  if (latest && !latestFailed && latest !== lastGood) setLastGood(latest);
+  if (latest && !hasLoadedOnce) setHasLoadedOnce(true);
+
   // Poll only while the platform is still provisioning a fresh install. This
   // used to run every 3s for as long as the app was open — a Shopify billing
   // check and a platform call per tick, per open tab.
-  const bootstrapPending = !fetcher.data || Boolean(fetcher.data.pending);
+  const bootstrapPending = !latest || (!latestFailed && Boolean(latest.pending));
+  if (!bootstrapPending && pollGaveUp) setPollGaveUp(false);
   useEffect(() => {
     if (!bootstrapPending) return;
-    const interval = window.setInterval(load, BOOTSTRAP_POLL_MS);
-    return () => window.clearInterval(interval);
-  }, [bootstrapPending, load]);
+    const startedAt = Date.now();
+    let delay = BOOTSTRAP_POLL_MS;
+    let timer: number;
+    const tick = () => {
+      if (Date.now() - startedAt >= BOOTSTRAP_POLL_GIVE_UP_MS) {
+        setPollGaveUp(true);
+        return;
+      }
+      load();
+      delay = Math.min(Math.round(delay * 1.5), BOOTSTRAP_POLL_MAX_MS);
+      timer = window.setTimeout(tick, delay);
+    };
+    timer = window.setTimeout(tick, delay);
+    return () => window.clearTimeout(timer);
+  }, [bootstrapPending, load, pollRun]);
 
-  // Adjusted during render: flips once, the first time bootstrap data arrives.
-  if (fetcher.data && !hasLoadedOnce) {
-    setHasLoadedOnce(true);
-  }
+  const retryBootstrap = useCallback(() => {
+    setPollGaveUp(false);
+    setPollRun((run) => run + 1);
+    load();
+  }, [load]);
 
-  const bootstrapData = fetcher.data ?? null;
+  const bootstrapData = latest && !latestFailed ? latest : lastGood;
 
   // Auto-setup may have started the product drafts; the watcher only polls a
   // job it knows about.
@@ -209,10 +250,13 @@ function AppShell() {
   useEffect(() => {
     if (autoSetupStarted) refreshBulkDraft();
   }, [autoSetupStarted, refreshBulkDraft]);
-  const bootstrapError =
-    fetcher.state === 'idle' && hasLoadedOnce && !fetcher.data
-      ? 'Bootstrap returned empty data'
-      : null;
+  const bootstrapError = latestFailed
+    ? latest.error
+    : pollGaveUp
+      ? 'Recete is taking longer than usual to load your store.'
+      : fetcher.state === 'idle' && hasLoadedOnce && !latest
+        ? 'Bootstrap returned empty data'
+        : null;
 
   const subscriptionStatus = bootstrapData?.subscriptionStatus || 'loading';
   const hasBillingApproved = bootstrapData?.billingApproved ?? isBillingReady(subscriptionStatus);
@@ -272,14 +316,23 @@ function AppShell() {
       ) : (
         <PageBannerContext.Provider
           value={
-            showSetupTrail ? (
-              <SetupTrail
-                pathname={location.pathname}
-                done={setupProgress.completedCount}
-                total={setupProgress.totalSteps}
-                nextStep={setupProgress.nextStep}
-              />
-            ) : null
+            <>
+              {latestFailed || pollGaveUp ? (
+                <BootstrapErrorBanner
+                  message={bootstrapError}
+                  retrying={fetcher.state !== 'idle'}
+                  onRetry={retryBootstrap}
+                />
+              ) : null}
+              {showSetupTrail ? (
+                <SetupTrail
+                  pathname={location.pathname}
+                  done={setupProgress.completedCount}
+                  total={setupProgress.totalSteps}
+                  nextStep={setupProgress.nextStep}
+                />
+              ) : null}
+            </>
           }
         >
           <Outlet
@@ -287,6 +340,7 @@ function AppShell() {
               bootstrapData,
               bootstrapError,
               shellLoading,
+              retryBootstrap,
               bulkDraft,
               refreshBulkDraft,
             } satisfies AppBootstrapContext}
@@ -294,6 +348,31 @@ function AppShell() {
         </PageBannerContext.Provider>
       )}
     </>
+  );
+}
+
+/** A failed or stalled /app/bootstrap, inline on the page instead of the app-wide error boundary. */
+function BootstrapErrorBanner({
+  message,
+  retrying,
+  onRetry,
+}: {
+  message: string | null;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <s-banner tone="warning" heading={message || "Recete couldn't load your store data"}>
+      <s-paragraph>
+        {`Try again in a moment or reload the page. If this continues, contact us at ${SUPPORT_EMAIL}.`}
+      </s-paragraph>
+      <s-button slot="secondary-actions" loading={retrying || undefined} onClick={onRetry}>
+        Try again
+      </s-button>
+      <s-button slot="secondary-actions" href={supportMailto('Recete is not loading')} target="_blank">
+        Contact support
+      </s-button>
+    </s-banner>
   );
 }
 

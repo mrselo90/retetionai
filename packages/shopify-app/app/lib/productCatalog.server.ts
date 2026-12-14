@@ -38,12 +38,19 @@ export async function fetchFullShopifyCatalog(
   request: Request,
   options: { fresh?: boolean; maxProducts?: number } = {}
 ): Promise<FullCatalog> {
-  const maxProducts = options.maxProducts ?? CATALOG_MAX_PRODUCTS;
+  const maxProducts = Math.min(options.maxProducts ?? CATALOG_MAX_PRODUCTS, CATALOG_MAX_PRODUCTS);
+  // The cache holds the full catalog only. A capped fetch (auto-setup's first
+  // 50) cached under the same key made the Products page list 50 products
+  // for a minute after payment. A capped fetch may still read a full entry.
+  const capped = maxProducts < CATALOG_MAX_PRODUCTS;
   const key = cacheKeyFor(request);
   const now = Date.now();
   if (key && !options.fresh) {
     const hit = cache.get(key);
-    if (hit && hit.expiresAt > now) return hit.value;
+    if (hit && hit.expiresAt > now) {
+      if (!capped || hit.value.products.length <= maxProducts) return hit.value;
+      return { ...hit.value, products: hit.value.products.slice(0, maxProducts), truncated: true };
+    }
   }
 
   const products: ShopifyCatalogProduct[] = [];
@@ -69,7 +76,7 @@ export async function fetchFullShopifyCatalog(
     products: products.slice(0, maxProducts),
     truncated: truncated || products.length > maxProducts,
   };
-  if (key) cache.set(key, { expiresAt: now + CACHE_TTL_MS, value });
+  if (key && !capped) cache.set(key, { expiresAt: now + CACHE_TTL_MS, value });
   return value;
 }
 

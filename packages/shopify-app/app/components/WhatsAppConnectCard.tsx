@@ -15,6 +15,9 @@ type ActionResult =
   | { ok: false; intent: string; error: string };
 
 const POLL_MS = 2000;
+// Failed status polls in a row before the QR is hidden as stale and the card
+// offers to start over: a code that stopped refreshing can't be scanned.
+const POLL_FAILURES_BEFORE_RESTART = 3;
 const UNLINK_MODAL_ID = 'whatsapp-unlink-modal';
 
 const ERROR_TEXT: Record<string, string> = {
@@ -60,14 +63,29 @@ export function WhatsAppConnectCard({ initial }: { initial: WhatsAppConnectionSt
     if (initial) setStatus(initial);
   }
   const [seenPoll, setSeenPoll] = useState(poller.data);
+  // Failed polls used to be dropped silently, leaving an old QR on screen.
+  const [pollFailures, setPollFailures] = useState(0);
+  const [pollError, setPollError] = useState<string | null>(null);
   if (poller.data !== seenPoll) {
     setSeenPoll(poller.data);
-    if (poller.data?.ok) setStatus(poller.data.status);
+    if (poller.data?.ok) {
+      setStatus(poller.data.status);
+      setPollFailures(0);
+      setPollError(null);
+    } else if (poller.data) {
+      setPollFailures((count) => count + 1);
+      setPollError(poller.data.error);
+    }
   }
   const [seenAction, setSeenAction] = useState(actor.data);
   if (actor.data !== seenAction) {
     setSeenAction(actor.data);
-    if (actor.data?.ok) setStatus(actor.data.status);
+    if (actor.data?.ok) {
+      setStatus(actor.data.status);
+      // A fresh connect or disconnect starts the poll count over.
+      setPollFailures(0);
+      setPollError(null);
+    }
   }
   useEffect(() => {
     if (!unlinkingRef.current || actor.state !== 'idle' || !actor.data) return;
@@ -77,14 +95,20 @@ export function WhatsAppConnectCard({ initial }: { initial: WhatsAppConnectionSt
   }, [actor.state, actor.data, shopify]);
 
   const pairing = status?.status === 'qr' || status?.status === 'connecting';
+  const pollStalled = pairing && pollFailures >= POLL_FAILURES_BEFORE_RESTART;
 
+  // The interval outlives the render that created it, so it reads the fetcher
+  // through a ref; the closure's poller.state stayed "idle" forever.
+  const pollerRef = useRef(poller);
+  useEffect(() => {
+    pollerRef.current = poller;
+  });
   useEffect(() => {
     if (!pairing) return;
     const timer = window.setInterval(() => {
-      if (poller.state === 'idle') poller.load('/app/whatsapp');
+      if (pollerRef.current.state === 'idle') pollerRef.current.load('/app/whatsapp');
     }, POLL_MS);
     return () => window.clearInterval(timer);
-    // poller is stable across renders; its state is read inside the tick.
   }, [pairing]);
 
   useEffect(() => {
@@ -165,8 +189,29 @@ export function WhatsAppConnectCard({ initial }: { initial: WhatsAppConnectionSt
 
         {actionError ? <s-banner tone="critical">{actionError}</s-banner> : null}
         {problem ? <s-banner tone="warning">{problem}</s-banner> : null}
+        {pairing && pollError ? (
+          <s-banner
+            tone={pollStalled ? 'critical' : 'warning'}
+            heading={pollStalled ? 'The code stopped refreshing' : "Couldn't refresh the code"}
+          >
+            <s-paragraph>
+              {pollStalled
+                ? `${pollError} Start again to get a new code.`
+                : `${pollError} Trying again…`}
+            </s-paragraph>
+            {pollStalled ? (
+              <s-button
+                slot="secondary-actions"
+                loading={busy || undefined}
+                onClick={() => submit('connect')}
+              >
+                Start again
+              </s-button>
+            ) : null}
+          </s-banner>
+        ) : null}
 
-        {pairing ? (
+        {pairing && !pollStalled ? (
           <s-stack direction="inline" gap="base" alignItems="center">
             <s-box
               background="base"
