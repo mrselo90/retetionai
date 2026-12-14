@@ -30,7 +30,7 @@ import { getActiveProductFactsContext } from '../lib/productFactsQuery.js';
 import { getEffectiveWhatsAppCredentials, sendWhatsAppMessage } from '../lib/whatsapp.js';
 import { UnifiedRetrievalService } from '../lib/unifiedRetrieval.js';
 import { generateGroundedProductAnswer } from '../lib/groundedAnswer.js';
-import { getRedisClient } from '@recete/shared';
+import { getRedisCommandClient } from '@recete/shared';
 import { Queue } from 'bullmq';
 import { DENSE_SIMILARITY_FLOOR } from '../lib/ragRetrievalPolicy.js';
 
@@ -680,7 +680,7 @@ test.get('/health', async (c) => {
   try {
     const merchantId = c.get('merchantId') as string;
     const serviceClient = getSupabaseServiceClient();
-    const redis = getRedisClient();
+    const redis = getRedisCommandClient();
 
     // Get merchant's users
     const { data: merchantUsers } = await serviceClient

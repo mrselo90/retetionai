@@ -37,6 +37,51 @@ function isValidBase64Hmac(expectedBase64: string, receivedBase64: string): bool
   return crypto.timingSafeEqual(expected, received);
 }
 
+// Only events this recent are re-queued on a duplicate delivery. Shopify's
+// retries land well inside it, and rows from before processed_at was written
+// by the worker (all still NULL) aren't processed a second time.
+const REQUEUE_WINDOW_MS = 24 * 3600 * 1000;
+
+/**
+ * A duplicate delivery of a stored event: queue it again unless it was
+ * already processed (or is too old to be a retry of a failed delivery).
+ */
+export async function requeueUnprocessedEvent(
+  serviceClient: ReturnType<typeof getSupabaseServiceClient>,
+  idempotencyKey: string
+): Promise<'queued' | 'already_processed' | 'error'> {
+  const { data: existing, error } = await serviceClient
+    .from('external_events')
+    .select('id, merchant_id, processed_at, received_at')
+    .eq('idempotency_key', idempotencyKey)
+    .maybeSingle();
+
+  if (error) {
+    logger.error({ error, idempotencyKey }, 'Failed to read duplicate external event');
+    return 'error';
+  }
+  if (!existing || existing.processed_at) return 'already_processed';
+
+  const receivedAt = existing.received_at ? new Date(existing.received_at).getTime() : NaN;
+  if (Number.isFinite(receivedAt) && Date.now() - receivedAt > REQUEUE_WINDOW_MS) {
+    return 'already_processed';
+  }
+
+  try {
+    await addCommerceEventJob({
+      externalEventId: existing.id,
+      merchantId: existing.merchant_id,
+    });
+    return 'queued';
+  } catch (queueError) {
+    logger.error(
+      { queueError, externalEventId: existing.id },
+      'Failed to re-queue unprocessed commerce event'
+    );
+    return 'error';
+  }
+}
+
 /**
  * Shopify webhook endpoint
  * POST /webhooks/commerce/shopify
@@ -100,20 +145,12 @@ webhooks.post('/commerce/shopify', webhookRateLimitMiddleware, async (c) => {
           '[Uninstall] Mağaza uygulamayı kaldırdı. Entegrasyon ve abonelik deaktive ediliyor.'
         );
 
-        // 1. Entegrasyonu "uninstalled" olarak işaretle
-        const { error: intError } = await serviceClient
-          .from('integrations')
-          .update({
-            status: 'uninstalled',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', integration.id);
+        // Any failed step answers 500 so Shopify redelivers the webhook. The
+        // integration is marked uninstalled last: the lookup above only finds
+        // active integrations, so a retry after a partial failure must still
+        // see it as active to finish the job. Every step is safe to repeat.
 
-        if (intError) {
-          logger.error({ intError, shop, merchantId }, '[Uninstall] Entegrasyon güncellenemedi.');
-        }
-
-        // 2. Merchant aboneliğini iptal et
+        // 1. Merchant aboneliğini iptal et
         const { error: merchError } = await serviceClient
           .from('merchants')
           .update({
@@ -127,33 +164,42 @@ webhooks.post('/commerce/shopify', webhookRateLimitMiddleware, async (c) => {
             { merchError, shop, merchantId },
             '[Uninstall] Merchant abonelik durumu güncellenemedi.'
           );
+          return c.json({ error: 'Failed to process app uninstall' }, 500);
         }
 
-        const { data: users } = await serviceClient
-          .from('users')
-          .select('id')
+        // 2. Pending messages stop. scheduled_tasks carries merchant_id
+        // (migration 037), so no need to list the merchant's users first.
+        const { error: tasksError } = await serviceClient
+          .from('scheduled_tasks')
+          .update({ status: 'cancelled' })
           .eq('merchant_id', merchantId)
-          .limit(5000);
+          .eq('status', 'pending');
 
-        const userIds = (users || []).map((user: { id: string }) => user.id).filter(Boolean);
-        if (userIds.length > 0) {
-          const { error: tasksError } = await serviceClient
-            .from('scheduled_tasks')
-            .update({ status: 'cancelled' })
-            .in('user_id', userIds)
-            .eq('status', 'pending');
-
-          if (tasksError) {
-            logger.warn(
-              { tasksError, shop, merchantId },
-              '[Uninstall] Scheduled tasks could not be cancelled.'
-            );
-          }
+        if (tasksError) {
+          logger.error(
+            { tasksError, shop, merchantId },
+            '[Uninstall] Scheduled tasks could not be cancelled.'
+          );
+          return c.json({ error: 'Failed to process app uninstall' }, 500);
         }
 
         // A store that removed the app keeps no linked WhatsApp session with us.
         if (!(await unlinkWhatsAppBestEffort(merchantId))) {
           logger.warn({ shop, merchantId }, '[Uninstall] WhatsApp session could not be unlinked.');
+        }
+
+        // 3. Entegrasyonu "uninstalled" olarak işaretle
+        const { error: intError } = await serviceClient
+          .from('integrations')
+          .update({
+            status: 'uninstalled',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', integration.id);
+
+        if (intError) {
+          logger.error({ intError, shop, merchantId }, '[Uninstall] Entegrasyon güncellenemedi.');
+          return c.json({ error: 'Failed to process app uninstall' }, 500);
         }
 
         logger.info({ shop, merchantId }, '[Uninstall] Mağaza başarıyla deaktive edildi.');
@@ -274,7 +320,17 @@ webhooks.post('/commerce/shopify', webhookRateLimitMiddleware, async (c) => {
     if (insertError) {
       // Check if it's a duplicate key error
       if (insertError.code === '23505') {
-        // Unique constraint violation (duplicate)
+        // Unique constraint violation (duplicate). The row may have been stored
+        // by a delivery whose queueing failed (it answered 500, so Shopify
+        // retried); that event was never processed. Queue it again — the
+        // stable job id (event id) keeps a job that already exists from running twice.
+        const requeue = await requeueUnprocessedEvent(serviceClient, idempotencyKey);
+        if (requeue === 'error') {
+          return c.json({ error: 'Failed to queue event' }, 500);
+        }
+        if (requeue === 'queued') {
+          return c.json({ message: 'Event already stored; queued for processing' }, 200);
+        }
         return c.json({ message: 'Event already processed (idempotent)' }, 200);
       }
       return c.json({ error: 'Failed to store event' }, 500);

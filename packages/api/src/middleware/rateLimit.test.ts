@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { rateLimitMiddleware } from './rateLimit';
-import { getRedisClient } from '@recete/shared';
+import { getRedisCommandClient } from '@recete/shared';
 import { mockRedisClient } from '../test/mocks';
 import { createMockContext } from '../test/helpers';
 
@@ -14,7 +14,7 @@ vi.mock('@recete/shared', async () => {
   const actual = await vi.importActual('@recete/shared');
   return {
     ...actual,
-    getRedisClient: vi.fn(),
+    getRedisCommandClient: vi.fn(),
     logger: {
       info: vi.fn(),
       error: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock('@recete/shared', async () => {
 describe('rateLimitMiddleware', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   });
 
   it('should allow request within rate limit', async () => {

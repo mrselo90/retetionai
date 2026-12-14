@@ -5,7 +5,7 @@
 
 import { Context, Hono, Next } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { processExternalEvents, processNormalizedEvent } from '../lib/orderProcessor.js';
 
 const events = new Hono();
@@ -120,6 +120,18 @@ events.post('/:id/process', requireInternalSecretOrSuperAdmin, async (c) => {
     }
 
     await processNormalizedEvent(eventRow.payload as any);
+
+    // Mark it processed: a duplicate Shopify delivery re-queues the event only
+    // while processed_at is NULL (routes/webhooks.ts).
+    const { error: markError } = await supabase
+      .from('external_events')
+      .update({ processed_at: new Date().toISOString() })
+      .eq('id', eventRow.id)
+      .eq('merchant_id', resolvedMerchantId);
+    if (markError) {
+      // Processing succeeded; failing the job here would only run it again.
+      logger.warn({ markError, eventId: eventRow.id }, 'Failed to mark external event processed');
+    }
 
     return c.json({
       message: 'Event processed',

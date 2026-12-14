@@ -17,7 +17,7 @@
  */
 
 import { getSupabaseServiceClient } from './supabase.js';
-import { getRedisClient } from './redis.js';
+import { getRedisCommandClient } from './redis.js';
 import { logger } from './logger.js';
 
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -244,7 +244,7 @@ async function refreshApiOwned(
     throw new ShopifyReauthRequiredError(auth.shop, 'refresh token missing or expired');
   }
 
-  const redis = getRedisClient();
+  const redis = getRedisCommandClient();
   const lockKey = `shopify:token-refresh:${auth.shop}`;
   const acquired = await redis.set(lockKey, '1', 'PX', LOCK_TTL_MS, 'NX');
 

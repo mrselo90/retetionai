@@ -24,7 +24,7 @@ vi.mock('./supabase.js', () => ({
 }));
 
 vi.mock('./redis.js', () => ({
-  getRedisClient: () => ({
+  getRedisCommandClient: () => ({
     set: vi.fn(async () => (redisState.locked ? null : 'OK')),
     del: vi.fn(async () => 1),
   }),

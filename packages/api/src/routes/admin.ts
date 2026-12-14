@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { adminAuthMiddleware } from '../middleware/adminAuth.js';
-import { getSupabaseServiceClient, getRedisClient } from '@recete/shared';
+import { getSupabaseServiceClient, getRedisCommandClient } from '@recete/shared';
 import { getQueueStats } from '../queues.js';
 import { getPlatformAiSettings, updatePlatformAiSettings } from '../lib/runtimeModelSettings.js';
 import { normalizePhone, type NormalizedEvent } from '../lib/events.js';
@@ -928,13 +928,13 @@ async function attachAiUsageSummary(
  */
 admin.get('/system-health', async (c) => {
   try {
-    const redisInfo = await getRedisClient().info('server');
+    const redisInfo = await getRedisCommandClient().info('server');
     const queueStats = await getQueueStats();
 
     return c.json({
       status: 'healthy',
       redis: {
-        connected: getRedisClient().status === 'ready',
+        connected: getRedisCommandClient().status === 'ready',
         uptime: redisInfo.match(/uptime_in_seconds:(\d+)/)?.[1] || 'unknown',
       },
       queues: queueStats,

@@ -10,7 +10,7 @@ import {
   getCurrentUsage,
   resetUsage,
 } from './usageTracking';
-import { getSupabaseServiceClient, getRedisClient } from '@recete/shared';
+import { getSupabaseServiceClient, getRedisCommandClient } from '@recete/shared';
 import { mockSupabaseClient, mockRedisClient } from '../test/mocks';
 
 // Mock dependencies
@@ -19,7 +19,7 @@ vi.mock('@recete/shared', async () => {
   return {
     ...actual,
     getSupabaseServiceClient: vi.fn(),
-    getRedisClient: vi.fn(),
+    getRedisCommandClient: vi.fn(),
     logger: {
       info: vi.fn(),
       error: vi.fn(),
@@ -33,7 +33,7 @@ describe('incrementApiCallCount', () => {
     vi.clearAllMocks();
     rpc = vi.fn().mockResolvedValue({ data: null, error: null });
     (getSupabaseServiceClient as any).mockReturnValue({ rpc });
-    (getRedisClient as any).mockReturnValue(mockRedisClient); // for cache invalidation
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient); // for cache invalidation
   });
 
   it('should increment API call count', async () => {
@@ -82,7 +82,7 @@ describe('getCurrentUsage', () => {
     vi.clearAllMocks();
     rpc = vi.fn();
     (getSupabaseServiceClient as any).mockReturnValue({ rpc });
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
     mockRedisClient.get.mockResolvedValue(null); // cache miss by default
     mockRedisClient.setex.mockResolvedValue('OK');
   });
@@ -129,7 +129,7 @@ describe('getCurrentUsage', () => {
 describe('resetUsage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   });
 
   it('should reset usage counters', async () => {

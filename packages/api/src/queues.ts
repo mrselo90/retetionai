@@ -84,12 +84,36 @@ function getWhatsAppInboundQueue() {
 }
 
 /**
+ * Retry and retention for scheduled messages. A transient WhatsApp bridge error
+ * must not lose the message, so retry with backoff (the worker marks the task
+ * failed only on the last attempt). Job data carries the decrypted phone
+ * number, so it must not stay in Redis forever.
+ */
+export const SCHEDULED_MESSAGE_JOB_OPTIONS = {
+  attempts: 5,
+  backoff: {
+    type: 'exponential' as const,
+    delay: 30_000,
+  },
+  removeOnComplete: {
+    age: 7 * 24 * 3600,
+    count: 5000,
+  },
+  removeOnFail: {
+    age: 7 * 24 * 3600,
+  },
+};
+
+/**
  * Schedule a message to be sent at a specific time
  */
 export async function scheduleMessage(data: ScheduledMessageJobData, stableJobId?: string) {
   const delay = Math.max(new Date(data.scheduledFor).getTime() - Date.now(), 0);
   const jobName = `message-${data.type}-${data.userId}`;
-  const opts: { delay: number; jobId?: string } = { delay };
+  const opts: typeof SCHEDULED_MESSAGE_JOB_OPTIONS & { delay: number; jobId?: string } = {
+    ...SCHEDULED_MESSAGE_JOB_OPTIONS,
+    delay,
+  };
 
   // Stable jobId prevents duplicate BullMQ jobs on webhook replays
   if (stableJobId) {

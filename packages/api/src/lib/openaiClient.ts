@@ -11,6 +11,11 @@ export function getOpenAIClient(): OpenAI {
   if (!client) {
     client = new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
+      // The SDK default is 10 minutes with 2 retries; a stalled call would hold
+      // a webhook reply or a request open far past any caller's own timeout.
+      // A slow call can still pass a per-request { timeout }.
+      timeout: 30_000,
+      maxRetries: 1,
     });
   }
   return client;

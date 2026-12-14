@@ -1,5 +1,5 @@
 import { Context, Next } from 'hono';
-import { getRedisClient, logger } from '@recete/shared';
+import { getRedisCommandClient, logger } from '@recete/shared';
 
 const inMemoryCounters = new Map<string, { count: number; resetAt: number }>();
 const IN_MEMORY_WINDOW_MS = 60_000;
@@ -77,7 +77,7 @@ async function checkRateLimit(
   remaining: number;
   reset: number;
 }> {
-  const redis = getRedisClient();
+  const redis = getRedisCommandClient();
   const redisKey = `${config.keyPrefix}${key}`;
   const now = Date.now();
   const windowStart = now - config.windowMs;

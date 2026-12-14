@@ -199,7 +199,9 @@ async function isUpsellEligible(
     .eq('order_id', orderId)
     .eq('task_type', 'upsell')
     .eq('status', 'completed')
-    .single();
+    // .single() errors once a second row exists, which read as "not sent yet".
+    .limit(1)
+    .maybeSingle();
 
   if (existingUpsell) {
     return false; // Already sent

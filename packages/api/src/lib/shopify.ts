@@ -9,8 +9,12 @@ import {
   ShopifyProduct,
   ShopifyProductVariant,
   fetchShopifyProductByHandle as sharedFetchByHandle,
+  SHOPIFY_FETCH_TIMEOUT_MS,
   shopifyAdminGraphqlUrl,
 } from '@recete/shared';
+
+/** Throttled (429) product-list calls are retried this many times, then fail. */
+const SHOPIFY_429_MAX_RETRIES = 3;
 
 const SHOPIFY_API_KEY = process.env.SHOPIFY_API_KEY;
 const SHOPIFY_API_SECRET = process.env.SHOPIFY_API_SECRET;
@@ -95,6 +99,7 @@ export async function exchangeCodeForToken(
       // GraphQL Admin API calls from 2027-01-01. Stored as an API-owned chain.
       expiring: '1',
     }),
+    signal: AbortSignal.timeout(SHOPIFY_FETCH_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -135,6 +140,7 @@ export async function exchangeSessionToken(
       requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
       expiring: '1',
     }),
+    signal: AbortSignal.timeout(SHOPIFY_FETCH_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -204,7 +210,7 @@ export async function fetchShopifyProducts(
   `;
   const variables = { first, after: after || null };
 
-  const doFetch = async (): Promise<Response> => {
+  const doFetch = async (attempt = 0): Promise<Response> => {
     try {
       console.log(`Fetching products from Shopify: ${url}`);
       const res = await fetch(url, {
@@ -214,14 +220,22 @@ export async function fetchShopifyProducts(
           'X-Shopify-Access-Token': accessToken,
         },
         body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(SHOPIFY_FETCH_TIMEOUT_MS),
       });
 
-      if (res.status === 429) {
-        const retryAfter = res.headers.get('Retry-After');
-        const delay = retryAfter ? parseInt(retryAfter, 10) * 1000 : 5000;
-        console.log(`Rate limited, retrying after ${delay}ms`);
+      // Retry throttling a few times with backoff; an uncapped retry could
+      // loop for as long as the shop stays throttled. After that the 429 is
+      // reported like any other error below.
+      if (res.status === 429 && attempt < SHOPIFY_429_MAX_RETRIES) {
+        const retryAfterSec = Number.parseFloat(res.headers.get('Retry-After') ?? '');
+        const delay =
+          Number.isFinite(retryAfterSec) && retryAfterSec >= 0
+            ? Math.min(retryAfterSec * 1000, 30_000)
+            : 2000 * 2 ** attempt;
+        console.log(`Rate limited, retrying after ${delay}ms (attempt ${attempt + 1})`);
+        await res.body?.cancel().catch(() => undefined);
         await new Promise((r) => setTimeout(r, delay));
-        return doFetch();
+        return doFetch(attempt + 1);
       }
       return res;
     } catch (error) {
@@ -347,6 +361,7 @@ export async function fetchShopifyLiveProductQuotes(
       'X-Shopify-Access-Token': accessToken,
     },
     body: JSON.stringify({ query, variables: { ids: gids } }),
+    signal: AbortSignal.timeout(SHOPIFY_FETCH_TIMEOUT_MS),
   });
 
   const raw = await res.text();

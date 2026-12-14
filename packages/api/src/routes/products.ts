@@ -128,6 +128,8 @@ function buildProductLifecycle(options: {
   };
 }
 
+const INTERNAL_PRODUCT_REQUEST_TIMEOUT_MS = 120_000;
+
 async function runInternalProductRequest(merchantId: string, path: string, init?: RequestInit) {
   const baseUrl = (process.env.API_URL || 'http://localhost:3001').replace(/\/$/, '');
   const internalSecret = process.env.INTERNAL_SERVICE_SECRET?.trim();
@@ -146,6 +148,9 @@ async function runInternalProductRequest(merchantId: string, path: string, init?
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
     headers,
+    // fetch() never times out on its own. These internal calls scrape a page
+    // and run the LLM enrichment, so the cap is generous but finite.
+    signal: init?.signal ?? AbortSignal.timeout(INTERNAL_PRODUCT_REQUEST_TIMEOUT_MS),
   });
 
   const bodyText = await response.text();

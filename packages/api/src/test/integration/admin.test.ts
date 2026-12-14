@@ -26,6 +26,7 @@ vi.mock('@recete/shared', async () => {
     ...actual,
     getSupabaseServiceClient: vi.fn(),
     getRedisClient: vi.fn(),
+    getRedisCommandClient: vi.fn(),
     logger: {
       info: vi.fn(),
       error: vi.fn(),

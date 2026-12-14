@@ -80,6 +80,12 @@ export function buildShopifyProductFallbackContent(product: ShopifyProduct): str
  */
 export const SHOPIFY_ADMIN_API_VERSION = '2026-10';
 
+/**
+ * Cap for one Shopify HTTP call. fetch() has no timeout of its own, so a
+ * stalled connection would hold the request (or worker slot) indefinitely.
+ */
+export const SHOPIFY_FETCH_TIMEOUT_MS = 20_000;
+
 /** Admin GraphQL endpoint for a shop domain (with or without protocol). */
 export function shopifyAdminGraphqlUrl(shop: string): string {
   const cleanShop = shop.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -134,6 +140,7 @@ export async function fetchShopifyProductByHandle(
       'X-Shopify-Access-Token': accessToken,
     },
     body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(SHOPIFY_FETCH_TIMEOUT_MS),
   });
 
   if (!res.ok) {

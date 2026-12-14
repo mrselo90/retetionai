@@ -10,7 +10,7 @@ import {
   getCachedMerchant,
   setCachedMerchant,
 } from './cache';
-import { getRedisClient } from '@recete/shared';
+import { getRedisCommandClient } from '@recete/shared';
 import { mockRedisClient } from '../test/mocks';
 
 // Mock Redis client
@@ -18,7 +18,7 @@ vi.mock('@recete/shared', async () => {
   const actual = await vi.importActual('@recete/shared');
   return {
     ...actual,
-    getRedisClient: vi.fn(),
+    getRedisCommandClient: vi.fn(),
     logger: {
       info: vi.fn(),
       error: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock('@recete/shared', async () => {
 describe('getCachedProduct', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   });
 
   it('should retrieve cached product', async () => {
@@ -75,7 +75,7 @@ describe('getCachedProduct', () => {
 describe('setCachedProduct', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   });
 
   it('should cache product with TTL', async () => {
@@ -112,7 +112,7 @@ describe('setCachedProduct', () => {
 describe('getCachedMerchant', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   });
 
   it('should retrieve cached merchant', async () => {
@@ -145,7 +145,7 @@ describe('getCachedMerchant', () => {
 describe('setCachedMerchant', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (getRedisClient as any).mockReturnValue(mockRedisClient);
+    (getRedisCommandClient as any).mockReturnValue(mockRedisClient);
   });
 
   it('should cache merchant with TTL', async () => {

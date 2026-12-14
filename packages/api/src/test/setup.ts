@@ -29,6 +29,7 @@ vi.mock('@recete/shared', async () => {
   return {
     ...actual,
     getRedisClient: vi.fn(() => mockRedisClient as any),
+    getRedisCommandClient: vi.fn(() => mockRedisClient as any),
     getSupabaseClient: vi.fn(() => mockSupabaseClient as any),
     getSupabaseServiceClient: vi.fn(() => mockSupabaseClient as any),
     getAuthClient: vi.fn(() => ({ auth: (mockSupabaseClient as any).auth })),
