@@ -13,6 +13,7 @@ import { analyzeCustomerImage } from './aiVision.js';
 import { getEffectiveWhatsAppCredentials, type WhatsAppWebhookMessage } from './whatsapp.js';
 import { sendTrackedWhatsAppMessage } from './whatsappOutbox.js';
 import { isOptOutKeyword, recordCustomerOptOut } from './customerOptOut.js';
+import { isSubscriptionPaid } from './billing.js';
 import {
   findPendingTemplateEvent,
   handleDeliveryTemplateReply,
@@ -225,6 +226,16 @@ export async function processWhatsAppInboundEvent(
     const keywordOptOut = !isImageMessage && isOptOutKeyword(messageText);
     if (keywordOptOut) {
       await recordCustomerOptOut(serviceClient, { merchantId, userId: user.userId, source: 'keyword' });
+    }
+
+    // No AI replies (and no AI cost) before the store has an approved plan.
+    // The opt-out above still counts.
+    if (!(await isSubscriptionPaid(merchantId))) {
+      await setInboundStatus(inbound.id, 'ignored', {
+        last_error: 'No approved plan',
+        processed_at: new Date().toISOString(),
+      });
+      return { result: 'ignored_no_plan' };
     }
 
     // Intercept: check if this is a reply to a delivery template quick-reply

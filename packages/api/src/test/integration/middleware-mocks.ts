@@ -116,5 +116,8 @@ vi.mock('../../middleware/billingMiddleware', () => {
     requireActiveSubscription: vi.fn(async (_c: Context, next: () => Promise<void>) => {
       await next();
     }),
+    requirePaidSubscription: vi.fn(async (_c: Context, next: () => Promise<void>) => {
+      await next();
+    }),
   };
 });

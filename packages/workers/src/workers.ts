@@ -313,12 +313,11 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         return { skipped: true, reason: 'inactive_integration' };
       }
 
-      if (
-        merchant?.subscription_status &&
-        !['active', 'trial'].includes(merchant.subscription_status)
-      ) {
+      // An approved plan only: 'trial' is what install sets before any plan is
+      // picked, and it never ended, so stores that never paid got messages.
+      if (merchant?.subscription_status !== 'active') {
         logger.warn(
-          { merchantId, jobId: job.id, status: merchant.subscription_status },
+          { merchantId, jobId: job.id, status: merchant?.subscription_status ?? null },
           '[Scheduled Message] Skipping inactive subscription'
         );
         return { skipped: true, reason: 'inactive_subscription' };
