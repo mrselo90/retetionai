@@ -6,7 +6,8 @@ import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { requireActiveSubscription } from '../middleware/billingMiddleware.js';
 import { sendWhatsAppMessage, getEffectiveWhatsAppCredentials } from '../lib/whatsapp.js';
-import { logger } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
+import { findUserByPhone } from '../lib/conversation.js';
 import { processWhatsAppInboundEvent } from '../lib/whatsappInboundProcessor.js';
 
 // The Twilio/Meta webhook receivers (GET/POST /webhooks/whatsapp and
@@ -51,13 +52,37 @@ whatsapp.post('/inbound-events/:id/process', authMiddleware, async (c) => {
  * POST /api/whatsapp/send
  */
 whatsapp.post('/send', authMiddleware, async (c) => {
-  const merchantId = c.get('merchantId');
-  const body = await c.req.json();
+  const merchantId = c.get('merchantId') as string;
+  const body = (await c.req.json().catch(() => null)) as {
+    to?: unknown;
+    text?: unknown;
+    preview_url?: unknown;
+  } | null;
 
-  const { to, text, preview_url } = body;
-
-  if (!to || !text) {
+  const to = typeof body?.to === 'string' ? body.to.trim() : '';
+  const text = typeof body?.text === 'string' ? body.text : '';
+  if (!to || !text.trim()) {
     return c.json({ error: 'to and text are required' }, 400);
+  }
+
+  // Sends go out from the merchant's own linked number, so this must not be an
+  // open relay: only the merchant's own customers who opted in may be messaged.
+  const recipient = await findUserByPhone(to, merchantId);
+  if (!recipient) {
+    return c.json({ error: 'Recipient is not a customer of this store' }, 403);
+  }
+  const { data: user, error: userError } = await getSupabaseServiceClient()
+    .from('users')
+    .select('consent_status')
+    .eq('id', recipient.userId)
+    .eq('merchant_id', merchantId)
+    .maybeSingle();
+  if (userError) {
+    logger.error({ err: userError, merchantId }, 'Failed to load recipient consent');
+    return c.json({ error: 'Internal server error' }, 500);
+  }
+  if ((user as { consent_status?: string } | null)?.consent_status !== 'opt_in') {
+    return c.json({ error: 'Recipient has not opted in to WhatsApp messages' }, 403);
   }
 
   // Get WhatsApp credentials
@@ -78,19 +103,17 @@ whatsapp.post('/send', authMiddleware, async (c) => {
     {
       to,
       text,
-      preview_url,
+      preview_url: body?.preview_url === true,
     },
     credentials
   );
 
   if (!result.success) {
-    return c.json(
-      {
-        error: 'Failed to send message',
-        details: result.error,
-      },
-      500
+    logger.warn(
+      { merchantId, userId: recipient.userId, error: result.error },
+      'Manual WhatsApp send failed'
     );
+    return c.json({ error: 'Failed to send message' }, 500);
   }
 
   return c.json({

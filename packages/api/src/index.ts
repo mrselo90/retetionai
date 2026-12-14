@@ -35,6 +35,7 @@ import { metricsMiddleware } from './middleware/metricsMiddleware.js';
 import { cacheMiddleware } from './middleware/cacheMiddleware.js';
 import { httpsMiddleware } from './middleware/https.js';
 import { register } from './lib/metrics.js';
+import { resolveCorsOrigin } from './lib/cors.js';
 import { getPlatformCorporateWhatsAppSettings } from './lib/runtimeModelSettings.js';
 
 if (process.env.NODE_ENV === 'production') {
@@ -80,38 +81,10 @@ app.use('/*', securityHeadersMiddleware);
 app.use('/*', async (c, next) => {
   const origin = c.req.header('Origin');
 
-  // Get allowed origins from environment variable
-  // Format: "http://localhost:3000,https://app.recete.co.uk,https://staging.recete.co.uk"
-  const allowedOriginsEnv = process.env.ALLOWED_ORIGINS;
-  const allowedOrigins = allowedOriginsEnv
-    ? allowedOriginsEnv.split(',').map((o) => o.trim())
-    : ['http://localhost:3000', 'http://localhost:3001', 'http://127.0.0.1:3000']; // Default for development
-
-  // Always set CORS headers (even if origin is not in list for development)
-  // In production, only allow specific origins
-  const isDevelopment = process.env.NODE_ENV !== 'production';
-
-  if (isDevelopment) {
-    // In development, allow any localhost origin
-    if (origin && (origin.includes('localhost') || origin.includes('127.0.0.1'))) {
-      c.header('Access-Control-Allow-Origin', origin);
-    } else if (origin) {
-      c.header('Access-Control-Allow-Origin', origin);
-    } else {
-      // No origin header (e.g., Postman), allow all in dev
-      c.header('Access-Control-Allow-Origin', '*');
-    }
-  } else {
-    // In production: allow listed origins, or any localhost/127.0.0.1 (for local/ingress dev)
-    if (origin) {
-      if (
-        allowedOrigins.includes(origin) ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1')
-      ) {
-        c.header('Access-Control-Allow-Origin', origin);
-      }
-    }
+  // Exact allowlist (ALLOWED_ORIGINS) in production; permissive in development.
+  const allowOrigin = resolveCorsOrigin(origin, process.env);
+  if (allowOrigin) {
+    c.header('Access-Control-Allow-Origin', allowOrigin);
   }
 
   // Allow credentials (cookies, authorization headers)

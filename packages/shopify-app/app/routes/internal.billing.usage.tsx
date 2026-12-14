@@ -3,6 +3,7 @@ import {
   recordBillableChatUsage,
   recordPhotoAnalysisUsage,
 } from "../services/billingUsage.server";
+import { assertInternalSecret } from "../lib/internalSecret.server";
 
 type UsageActionPayload = {
   shopDomain?: string;
@@ -11,22 +12,6 @@ type UsageActionPayload = {
   description?: string;
   quantity?: number;
 };
-
-function assertInternalSecret(request: Request) {
-  const expectedSecrets = [
-    process.env.PLATFORM_INTERNAL_SECRET?.trim(),
-    process.env.INTERNAL_SERVICE_SECRET?.trim(),
-  ].filter((value): value is string => Boolean(value));
-  const provided = request.headers.get("X-Internal-Secret")?.trim();
-
-  if (expectedSecrets.length === 0) {
-    throw new Response("Internal auth is not configured", { status: 500 });
-  }
-
-  if (!provided || !expectedSecrets.includes(provided)) {
-    throw new Response("Forbidden", { status: 403 });
-  }
-}
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   assertInternalSecret(request);

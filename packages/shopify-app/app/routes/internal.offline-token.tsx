@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs } from "react-router";
-import { timingSafeEqual } from "node:crypto";
+import { hasInternalSecret } from "../lib/internalSecret.server";
 import { SessionNotFoundError } from "@shopify/shopify-app-react-router/server";
 import { unauthenticated } from "../shopify.server";
 
@@ -13,22 +13,6 @@ import { unauthenticated } from "../shopify.server";
  * and store, and refreshing from two places retires each other's tokens, so they
  * ask here instead of refreshing themselves.
  */
-
-function hasInternalSecret(request: Request): boolean {
-  const provided = request.headers.get("X-Internal-Secret")?.trim() || "";
-  if (!provided) return false;
-
-  const expected = [
-    process.env.INTERNAL_SERVICE_SECRET?.trim(),
-    process.env.PLATFORM_INTERNAL_SECRET?.trim(),
-  ].filter((value): value is string => Boolean(value));
-
-  return expected.some((candidate) => {
-    const a = Buffer.from(provided);
-    const b = Buffer.from(candidate);
-    return a.length === b.length && timingSafeEqual(a, b);
-  });
-}
 
 // One refresh per shop at a time in this process: concurrent refreshes from the
 // same refresh token race each other's rotation.

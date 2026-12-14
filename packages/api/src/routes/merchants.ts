@@ -183,10 +183,8 @@ merchants.get('/me/multi-lang-rag-settings', async (c) => {
     const settings = await service.getOrCreate(merchantId);
     return c.json({ settings });
   } catch (error) {
-    return c.json({
-      error: 'Failed to load language settings',
-      details: error instanceof Error ? error.message : 'Unknown error',
-    }, 500);
+    logger.error({ error, merchantId: c.get('merchantId') }, 'Failed to load language settings');
+    return c.json({ error: 'Failed to load language settings' }, 500);
   }
 });
 
@@ -249,10 +247,8 @@ merchants.put('/me/multi-lang-rag-settings', async (c) => {
       removedLangs,
     });
   } catch (error) {
-    return c.json({
-      error: 'Failed to update language settings',
-      details: error instanceof Error ? error.message : 'Unknown error',
-    }, 500);
+    logger.error({ error, merchantId: c.get('merchantId') }, 'Failed to update language settings');
+    return c.json({ error: 'Failed to update language settings' }, 500);
   }
 });
 
@@ -609,7 +605,7 @@ merchants.get('/me/stats', async (c) => {
     // Check integrations status
     const { data: integrations } = await serviceClient
       .from('integrations')
-      .select('id, provider, status, auth_data')
+      .select('id, provider, status')
       .eq('merchant_id', merchantId);
 
     integrations?.forEach((integration) => {

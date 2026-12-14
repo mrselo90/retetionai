@@ -139,6 +139,27 @@ describe('Auth Middleware', () => {
     expect(mockNext).toHaveBeenCalled();
   });
 
+  it.each(['secret-124', 'secret-1234', 'secret'])(
+    'rejects a wrong internal secret (%s) with 403',
+    async (provided) => {
+      process.env.INTERNAL_SERVICE_SECRET = 'secret-123';
+      mockContext.req.path = '/api/products/enrich';
+      mockContext.req.header.mockImplementation((name: string) => {
+        if (name === 'X-Internal-Secret') return provided;
+        if (name === 'X-Internal-Merchant-Id') return 'merchant-eval';
+        return undefined;
+      });
+
+      await authMiddleware(mockContext, mockNext);
+
+      expect(mockContext.json).toHaveBeenCalledWith(
+        { error: 'Forbidden: Invalid internal secret' },
+        403
+      );
+      expect(mockNext).not.toHaveBeenCalled();
+    }
+  );
+
   it('supports internal-secret auth on internal whatsapp route', async () => {
     process.env.INTERNAL_SERVICE_SECRET = 'secret-123';
     mockContext.req.path = '/api/whatsapp/inbound-events/event-1/process';
