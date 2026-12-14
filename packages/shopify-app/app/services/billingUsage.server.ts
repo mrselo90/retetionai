@@ -58,11 +58,15 @@ function mapPricingIntervalToBillingInterval(
   return interval === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY';
 }
 
-function mapPlanNameToPlanType(planName: string): PlanType {
+export function mapPlanNameToPlanType(planName: string): PlanType {
   const lower = planName.toLowerCase();
   if (lower.includes('starter')) return 'STARTER';
   if (lower.includes('growth')) return 'GROWTH';
-  return 'PRO';
+  if (lower.includes('pro')) return 'PRO';
+  // An unknown name (a plan renamed in Managed Pricing) used to become PRO,
+  // the most generous plan. The smallest one is the safe guess.
+  console.warn('[billing] unknown plan name, treating it as Starter:', planName);
+  return 'STARTER';
 }
 
 export async function syncShopAfterAuth(shopDomain: string) {
@@ -165,7 +169,10 @@ export async function syncShopUninstalled(shopDomain: string) {
   const shop = await ensureShop(shopDomain);
   await prisma.shop.update({
     where: { id: shop.id },
+    // The plan goes too: a reinstall used to keep the old paid plan's
+    // features until a new subscription webhook arrived.
     data: {
+      planType: 'STARTER',
       subscriptionId: null,
       subscriptionName: null,
       subscriptionLineItemId: null,
@@ -267,6 +274,12 @@ async function getOfflineAccessToken(shopDomain: string) {
   return session.accessToken;
 }
 
+/** Units of `quantity` that fall past the allowance, given the count after them. */
+export function overageUnits(countAfter: number, quantity: number, included: number): number {
+  const before = countAfter - quantity;
+  return Math.max(0, countAfter - Math.max(included, before));
+}
+
 async function applyUsageEvent(params: {
   shopDomain: string;
   eventType: typeof INTERNAL_EVENT_TYPE_CHAT | typeof INTERNAL_EVENT_TYPE_PHOTO;
@@ -309,9 +322,14 @@ async function applyUsageEvent(params: {
     };
   }
 
+  // The chat count right after this event's increment. Read back from the
+  // increment itself: comparing snapshots taken before and after let two
+  // concurrent chats each see both increments and be charged twice.
+  let chatsAfterThisEvent: number | null = null;
+
   if (!receipt.usageApplied) {
     if (params.eventType === INTERNAL_EVENT_TYPE_CHAT) {
-      await prisma.usageTracker.update({
+      const tracker = await prisma.usageTracker.update({
         where: { shopId: shop.id },
         data: {
           chatsSentThisMonth: {
@@ -319,6 +337,7 @@ async function applyUsageEvent(params: {
           },
         },
       });
+      chatsAfterThisEvent = tracker.chatsSentThisMonth;
     } else {
       await prisma.usageTracker.update({
         where: { shopId: shop.id },
@@ -343,12 +362,18 @@ async function applyUsageEvent(params: {
 
   if (params.eventType === INTERNAL_EVENT_TYPE_CHAT) {
     const snapshotAfter = await getPlanSnapshotByDomain(params.shopDomain);
-    const billableBefore = Math.max(
-      0,
-      snapshotBefore.chatsSentThisMonth - definition.includedChats
-    );
-    const billableAfter = Math.max(0, snapshotAfter.chatsSentThisMonth - definition.includedChats);
-    chargedUnits = Math.max(0, billableAfter - billableBefore);
+    // A retry of an event whose increment already happened: the current count
+    // is the closest we have.
+    const after = chatsAfterThisEvent ?? snapshotAfter.chatsSentThisMonth;
+    chargedUnits = overageUnits(after, quantity, definition.includedChats);
+
+    // Plans sold through Managed Pricing have no usage line item, so overage
+    // can't be charged. This threw on every chat past the allowance; it is
+    // logged instead and the event recorded as not charged.
+    if (chargedUnits > 0 && !snapshotAfter.subscriptionLineItemId) {
+      console.warn('[billing] chat overage not billable (no usage line item)', params.shopDomain, chargedUnits);
+      chargedUnits = 0;
+    }
 
     if (chargedUnits > 0) {
       if (!snapshotAfter.subscriptionLineItemId) {

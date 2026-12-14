@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   conversationStatus: 'ai',
+  paid: true,
 }));
 
 function chain(table: string) {
@@ -33,6 +34,7 @@ vi.mock('./conversation.js', () => ({
   updateConversationState: vi.fn(),
 }));
 vi.mock('./aiAgent.js', () => ({ generateAIResponse: vi.fn() }));
+vi.mock('./billing.js', () => ({ isSubscriptionPaid: vi.fn(async () => state.paid) }));
 vi.mock('./merchantPlanFeatures.js', () => ({
   canMerchantUseAiVision: vi.fn(async () => false),
   recordMerchantPhotoAnalysis: vi.fn(),
@@ -70,6 +72,7 @@ function inbound(text: string) {
 describe('a STOP takes effect on every path', () => {
   beforeEach(() => {
     state.conversationStatus = 'ai';
+    state.paid = true;
     vi.mocked(recordCustomerOptOut).mockReset();
     vi.mocked(generateAIResponse).mockReset();
     vi.mocked(sendTrackedWhatsAppMessage).mockReset().mockResolvedValue({ success: true } as never);
@@ -103,6 +106,14 @@ describe('a STOP takes effect on every path', () => {
       userId: 'u1',
       source: 'ai_intent',
     });
+  });
+
+  it('before the store has a plan, and no AI reply is made', async () => {
+    state.paid = false;
+    inbound('STOP');
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'ignored_no_plan' });
+    expect(recordCustomerOptOut).toHaveBeenCalledTimes(1);
+    expect(generateAIResponse).not.toHaveBeenCalled();
   });
 
   it('not for an ordinary question', async () => {

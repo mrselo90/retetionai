@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
-import { requireActiveSubscription } from '../middleware/billingMiddleware.js';
+import { requirePaidSubscription } from '../middleware/billingMiddleware.js';
 import { detectLanguage } from '../lib/i18n.js';
 import { getSupabaseServiceClient } from '@recete/shared';
 import { generateGroundedProductAnswer } from '../lib/groundedAnswer.js';
@@ -9,7 +9,7 @@ import { DENSE_SIMILARITY_FLOOR } from '../lib/ragRetrievalPolicy.js';
 
 const answer = new Hono();
 answer.use('/*', authMiddleware);
-answer.use('/*', requireActiveSubscription as any);
+answer.use('/*', requirePaidSubscription as any);
 
 answer.post('/', async (c) => {
   try {

@@ -160,6 +160,18 @@ export async function isMerchantOnTrial(merchantId: string): Promise<boolean> {
 /**
  * Check if subscription is active
  */
+/**
+ * Whether the merchant has an approved plan. 'trial' is what install sets
+ * before any plan is picked (routes/shopify.ts), and it never ended, so an
+ * unpaid store got the paid service: messages, AI drafts, answers. Those now
+ * need 'active', which the app_subscriptions/update webhook sets on approval
+ * (Shopify reports a subscription in its trial days as ACTIVE too).
+ */
+export async function isSubscriptionPaid(merchantId: string): Promise<boolean> {
+  const subscription = await getMerchantSubscription(merchantId);
+  return subscription?.status === 'active';
+}
+
 export async function isSubscriptionActive(merchantId: string): Promise<boolean> {
   const subscription = await getMerchantSubscription(merchantId);
   if (!subscription) return false;

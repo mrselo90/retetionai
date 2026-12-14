@@ -2,14 +2,15 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { validateBody } from '../../middleware/validation.js';
-import { requireActiveSubscription } from '../../middleware/billingMiddleware.js';
+import { requireActiveSubscription, requirePaidSubscription } from '../../middleware/billingMiddleware.js';
 import { getMultiLangRagFlags, __resetMultiLangRagFlagsForTests } from '../../lib/multiLangRag/config.js';
 
 vi.mock('../../lib/billing.js', () => ({
   isSubscriptionActive: vi.fn(),
+  isSubscriptionPaid: vi.fn(),
 }));
 
-import { isSubscriptionActive } from '../../lib/billing.js';
+import { isSubscriptionActive, isSubscriptionPaid } from '../../lib/billing.js';
 
 describe('middleware response finalization', () => {
   beforeEach(() => {
@@ -54,6 +55,22 @@ describe('middleware response finalization', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true });
+  });
+
+  it('requirePaidSubscription answers 402 until a plan is approved', async () => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('merchantId', 'merchant-1');
+      return await next();
+    });
+    app.use('*', requirePaidSubscription);
+    app.get('/', (c) => c.json({ ok: true }));
+
+    vi.mocked(isSubscriptionPaid).mockResolvedValue(false);
+    expect((await app.request('http://localhost/')).status).toBe(402);
+
+    vi.mocked(isSubscriptionPaid).mockResolvedValue(true);
+    expect((await app.request('http://localhost/')).status).toBe(200);
   });
 });
 

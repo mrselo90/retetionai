@@ -6,7 +6,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { authMiddleware } from '../middleware/auth.js';
-import { requireActiveSubscription } from '../middleware/billingMiddleware.js';
+import { requireActiveSubscription, requirePaidSubscription } from '../middleware/billingMiddleware.js';
 import {
   buildShopifyProductFallbackContent,
   getShopifyAccessToken,
@@ -407,7 +407,7 @@ const draftInstructionsSchema = z.object({
     .max(MAX_DRAFTS_PER_REQUEST),
 });
 
-products.post('/instructions/draft', validateBody(draftInstructionsSchema), async (c) => {
+products.post('/instructions/draft', requirePaidSubscription as any, validateBody(draftInstructionsSchema), async (c) => {
   const merchantId = c.get('merchantId') as string;
   const { products: input } = c.get('validatedBody') as z.infer<typeof draftInstructionsSchema>;
   try {
