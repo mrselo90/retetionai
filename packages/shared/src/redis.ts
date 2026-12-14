@@ -125,9 +125,29 @@ export async function closeRedisConnection(): Promise<void> {
 /**
  * Health check for Redis connection
  */
+/**
+ * Waits (up to timeoutMs) for the command client's first connection. It has
+ * no offline queue, so a command sent while it is still connecting fails at
+ * once: right after a restart /health answered 503 and the deploy rolled back.
+ */
+export async function waitForRedisCommandClient(timeoutMs = 1000): Promise<Redis> {
+  const client = getRedisCommandClient();
+  if (client.status === 'ready') return client;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(done, timeoutMs);
+    function done() {
+      clearTimeout(timer);
+      client.off('ready', done);
+      resolve();
+    }
+    client.once('ready', done);
+  });
+  return client;
+}
+
 export async function checkRedisHealth(): Promise<boolean> {
   try {
-    const redis = getRedisCommandClient();
+    const redis = await waitForRedisCommandClient();
     const result = await redis.ping();
     return result === 'PONG';
   } catch (error) {

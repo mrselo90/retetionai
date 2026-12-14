@@ -24,6 +24,12 @@ describe('Redis command client while Redis is down', () => {
     expect(Date.now() - started).toBeLessThan(1500);
   });
 
+  it('waits a bounded time for a first connection', async () => {
+    const started = Date.now();
+    await redis.waitForRedisCommandClient(300);
+    expect(Date.now() - started).toBeLessThan(800);
+  });
+
   it('is a different client from the BullMQ one', () => {
     const bull = redis.getRedisClient();
     expect(redis.getRedisCommandClient()).not.toBe(bull);
