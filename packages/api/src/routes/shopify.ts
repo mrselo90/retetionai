@@ -23,7 +23,12 @@ import { verifyShopifySessionToken } from '../lib/shopifySession.js';
 import { createShopifyOAuthState, verifyShopifyOAuthState } from '../lib/shopifyOAuthState.js';
 import { findShopifyIntegration } from '../lib/shopifyIntegrationLookup.js';
 import { getMerchantSubscription } from '../lib/billing.js';
-import { getCachedApiResponse, setCachedApiResponse } from '../lib/cache.js';
+import {
+  getCachedApiResponse,
+  invalidateMerchantOverviewCache,
+  setCachedApiResponse,
+} from '../lib/cache.js';
+import { handleShopifyBillingWebhook } from '../lib/shopifyBilling.js';
 import { logger } from '@recete/shared';
 import * as crypto from 'crypto';
 import { matchesAnySecret } from '../lib/safeCompare.js';
@@ -236,6 +241,56 @@ shopify.post('/install-sync', async (c) => {
     }
     logger.error({ err }, 'Shopify install sync error');
     return c.json({ error: 'Failed to sync Shopify install' }, 500);
+  }
+});
+
+/**
+ * The shell saw an ACTIVE subscription in Shopify (billing.check) for this shop.
+ * POST /api/integrations/shopify/subscription-sync
+ *
+ * The API otherwise only learns about a paid plan from the app_subscriptions/update
+ * webhook. When that webhook was missed (receteshop: Shopify said Growth was
+ * active, the merchant stayed "trial"), the paid-plan gate blocked the store's
+ * AI and messages. This only ever marks a merchant active: cancellations still
+ * come from the webhook and uninstall paths.
+ */
+shopify.post('/subscription-sync', async (c) => {
+  const internal = verifyInternalSecret(c);
+  if (!internal.ok) {
+    return c.json({ error: internal.error }, internal.status);
+  }
+
+  try {
+    const body = (await c.req.json()) as { shop?: string; subscriptionId?: string };
+    const shopRaw = body.shop?.trim();
+    const subscriptionId = body.subscriptionId?.trim();
+    if (!shopRaw || !subscriptionId) {
+      return c.json({ error: 'shop and subscriptionId are required' }, 400);
+    }
+    const shop = shopRaw.includes('.myshopify.com') ? shopRaw : `${shopRaw}.myshopify.com`;
+    const chargeId = subscriptionId.match(/\d+$/)?.[0] ?? subscriptionId;
+
+    const serviceClient = getSupabaseServiceClient();
+    const found = await findShopifyIntegration(serviceClient, shop, { activeOnly: true });
+    if (found.error) {
+      logger.error({ error: found.error, shop }, 'Subscription sync: integration lookup failed');
+      return c.json({ error: 'Lookup failed' }, 500);
+    }
+    if (!found.integration) {
+      return c.json({ error: 'Shop not found' }, 404);
+    }
+
+    const merchantId = found.integration.merchant_id;
+    const ok = await handleShopifyBillingWebhook(merchantId, chargeId, 'active');
+    if (!ok) {
+      return c.json({ error: 'Failed to update subscription' }, 500);
+    }
+    await invalidateMerchantOverviewCache(merchantId);
+    logger.info({ merchantId, shop }, 'Subscription synced from Shopify billing check');
+    return c.json({ ok: true });
+  } catch (err) {
+    logger.error({ err }, 'Shopify subscription sync error');
+    return c.json({ error: 'Failed to sync subscription' }, 500);
   }
 });
 

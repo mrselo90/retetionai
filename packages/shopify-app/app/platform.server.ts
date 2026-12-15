@@ -513,6 +513,29 @@ export async function syncShopInstall(session: {
   return parseRequiredJson(response, 'Platform install sync');
 }
 
+/**
+ * Tell the API that Shopify reports an active subscription for this shop.
+ * The app_subscriptions/update webhook normally does this; this is the repair
+ * for when it was missed. Only ever marks the merchant active.
+ */
+export async function syncActiveSubscriptionToPlatform(shop: string, subscriptionId: string) {
+  const response = await fetch(
+    `${getRequiredEnv('PLATFORM_API_URL').replace(/\/$/, '')}/api/integrations/shopify/subscription-sync`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret':
+          process.env.PLATFORM_INTERNAL_SECRET?.trim() || getRequiredEnv('INTERNAL_SERVICE_SECRET'),
+      },
+      body: JSON.stringify({ shop, subscriptionId }),
+      signal: platformSignal(),
+    }
+  );
+
+  return parseRequiredJson(response, 'Platform subscription sync');
+}
+
 export async function forwardWebhookToPlatform(request: Request, path: string) {
   const rawBody = await request.clone().text();
   const headers = new Headers({

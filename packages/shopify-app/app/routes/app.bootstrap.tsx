@@ -7,6 +7,7 @@ import { getPlanSnapshotByDomain } from '../services/planService.server';
 import {
   fetchMerchantOverviewFromRequest,
   fetchWhatsAppConnection,
+  syncActiveSubscriptionToPlatform,
   syncShopInstall,
 } from '../platform.server';
 /**
@@ -111,6 +112,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       (s) => String(s.status).toUpperCase() === 'ACTIVE'
     );
     const activePlanName = activeSubscription?.name || overview.merchant.subscription_plan || null;
+
+    // Shopify says the plan is paid but the API doesn't know: the
+    // app_subscriptions/update webhook was missed, and the API's paid-plan gate
+    // is blocking AI and messages. Repair it here. Non-fatal.
+    if (activeSubscription?.id && !isBillingReady(overview.merchant.subscription_status)) {
+      try {
+        await syncActiveSubscriptionToPlatform(session.shop, activeSubscription.id);
+        console.info('[app-bootstrap] synced active subscription to platform', { shop: session.shop });
+      } catch (syncError) {
+        console.error('[app-bootstrap] subscription sync failed', {
+          shop: session.shop,
+          error: syncError instanceof Response ? syncError.status : String(syncError),
+        });
+      }
+    }
 
     // Once the plan is approved, Recete fills in the steps it can do itself.
     const autoSetupStarted = await runAutoSetupIfDue({
