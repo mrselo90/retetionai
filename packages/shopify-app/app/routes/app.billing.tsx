@@ -133,7 +133,9 @@ export default function BillingPage() {
       >
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))" gap="base">
           {PLAN_TIERS.map((plan) => {
-            const isCurrentTier = activePlanName?.toLowerCase().includes(plan.tier.toLowerCase());
+            const isCurrentTier = Boolean(
+              data.hasActivePayment && activePlanName?.toLowerCase().includes(plan.tier.toLowerCase()),
+            );
             const planSelectionUrl = data.managedPricingUrl
               ? `${data.managedPricingUrl}?plan=${encodeURIComponent(plan.planKey)}`
               : undefined;
@@ -173,20 +175,32 @@ export default function BillingPage() {
                     </s-paragraph>
                   </s-box>
 
-                  <s-button
-                    variant="primary"
-                    inlineSize="fill"
-                    disabled={!planSelectionUrl || undefined}
-                    href={planSelectionUrl}
-                    target="_top"
-                  >
-                    {plan.ctaLabel}
-                  </s-button>
-                  <s-paragraph color="subdued">
-                    {planSelectionUrl
-                      ? 'Redirects to Shopify billing approval.'
-                      : 'Billing is temporarily unavailable. Refresh the page or contact support if this continues.'}
-                  </s-paragraph>
+                  {isCurrentTier ? (
+                    <>
+                      {/* Choosing the plan you're on only re-opens Shopify's approval screen. */}
+                      <s-button variant="secondary" inlineSize="fill" disabled>
+                        Current plan
+                      </s-button>
+                      <s-paragraph color="subdued">{"You're on this plan."}</s-paragraph>
+                    </>
+                  ) : (
+                    <>
+                      <s-button
+                        variant="primary"
+                        inlineSize="fill"
+                        disabled={!planSelectionUrl || undefined}
+                        href={planSelectionUrl}
+                        target="_top"
+                      >
+                        {plan.ctaLabel}
+                      </s-button>
+                      <s-paragraph color="subdued">
+                        {planSelectionUrl
+                          ? 'Redirects to Shopify billing approval.'
+                          : 'Billing is temporarily unavailable. Refresh the page or contact support if this continues.'}
+                      </s-paragraph>
+                    </>
+                  )}
                 </s-stack>
               </s-box>
             );
