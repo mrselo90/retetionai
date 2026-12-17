@@ -309,7 +309,6 @@ export default function GdprPage() {
                 <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
                   <li>{t('gdpr.modal.list.all')}</li>
                   <li>{t('gdpr.modal.list.permanent')}</li>
-                  <li>{t('gdpr.modal.list.cancel')}</li>
                 </ul>
               </div>
 
@@ -353,9 +352,6 @@ export default function GdprPage() {
             <div className="r-modal-foot">
               <Button variant="secondary" onClick={closeDialog} disabled={deleting}>
                 {t('gdpr.modal.cancel')}
-              </Button>
-              <Button variant="danger" onClick={() => handleDelete(false)} loading={deleting}>
-                {deleting ? t('gdpr.modal.deleting') : t('gdpr.modal.softDelete')}
               </Button>
             </div>
           </div>

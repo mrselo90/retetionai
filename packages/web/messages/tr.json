@@ -916,7 +916,7 @@
       "exporting": "İndiriliyor...",
       "deleteTitle": "Hesabı sil",
       "deleteDesc": "Tüm verilerinizi silin (silme hakkı). Bu işlem geri alınamaz!",
-      "deleteWarning": "Veriler kalıcı olarak 30 gün içinde silinecektir.",
+      "deleteWarning": "Veriler hemen silinir ve geri getirilemez.",
       "deleteButton": "Silin",
       "links": {
         "dpa": "Veri İşleme Eki",
@@ -931,7 +931,7 @@
         "warning": "Bu işlem geri alınamaz!",
         "list": {
           "all": "Tüm veriler silinecek",
-          "permanent": "30 gün içinde kalıcı olarak silinecek",
+          "permanent": "Hemen silinir, geri alınamaz",
           "cancel": "30 gün içinde destek ile iptal edilebilir"
         },
         "softDelete": "30 gün içinde sil (önerilir)",
@@ -939,7 +939,7 @@
         "cancel": "İptal",
         "deleting": "Siliniyor...",
         "hardConfirmLabel": "Kalıcı olarak silmek için aşağıya DELETE yazın",
-        "hardConfirmHelp": "Bu işlem geri alınamaz. Yukarıdaki geçici silme geri alınabilir.",
+        "hardConfirmHelp": "Bu işlem geri alınamaz.",
         "hardDeleteAction": "Her şeyi kalıcı olarak sil"
       }
     },

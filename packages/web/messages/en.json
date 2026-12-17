@@ -916,7 +916,7 @@
       "exporting": "Downloading...",
       "deleteTitle": "Delete Account",
       "deleteDesc": "Delete all your data (Right to Erasure). This cannot be undone!",
-      "deleteWarning": "Data will be permanently deleted in 30 days.",
+      "deleteWarning": "Data is deleted immediately and cannot be recovered.",
       "deleteButton": "Delete",
       "links": {
         "dpa": "Data Processing Addendum",
@@ -931,7 +931,7 @@
         "warning": "This action cannot be undone!",
         "list": {
           "all": "All data will be deleted",
-          "permanent": "Permanently deleted in 30 days",
+          "permanent": "Deleted immediately; this cannot be undone",
           "cancel": "Can be cancelled within 30 days by support"
         },
         "softDelete": "Delete in 30 Days (Recommended)",
@@ -939,7 +939,7 @@
         "cancel": "Cancel",
         "deleting": "Deleting...",
         "hardConfirmLabel": "To permanently delete, type DELETE below",
-        "hardConfirmHelp": "This cannot be undone. Soft delete above is reversible.",
+        "hardConfirmHelp": "This cannot be undone.",
         "hardDeleteAction": "Permanently delete everything"
       }
     },
