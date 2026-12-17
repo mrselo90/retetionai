@@ -10,8 +10,14 @@ import {
   uninstallAuthedFetch,
 } from "../lib/sessionToken.client";
 
-const SESSION_TOKEN_HEARTBEAT_MS = 45_000;
+// Failures here are only logged (every platform call fetches its own fresh
+// token), so the check does not need to run often. It used to post every 45s
+// plus on each navigation and focus, a platform call each time per open tab.
+const SESSION_TOKEN_HEARTBEAT_MS = 5 * 60_000;
+// A navigation or focus right after a successful check skips the next one.
+const SESSION_TOKEN_FRESH_MS = 30_000;
 let lastSoftFailureLogAt = 0;
+let lastVerifiedAt = 0;
 
 async function verifyEmbeddedSessionToken(
   pathname: string,
@@ -41,6 +47,7 @@ async function assertEmbeddedSessionToken(
   const sessionToken = await getFreshToken(shopify);
   const response = await verifyEmbeddedSessionToken(pathname, search, sessionToken);
   if (response.ok || response.status === 202) {
+    lastVerifiedAt = Date.now();
     return;
   }
 
@@ -78,6 +85,7 @@ export function EmbeddedSessionTokenBoundary() {
 
     const runVerification = () => {
       if (cancelled || inFlight) return;
+      if (Date.now() - lastVerifiedAt < SESSION_TOKEN_FRESH_MS) return;
       inFlight = true;
 
       void assertEmbeddedSessionToken(
@@ -103,7 +111,9 @@ export function EmbeddedSessionTokenBoundary() {
 
     runVerification();
 
-    const interval = window.setInterval(runVerification, SESSION_TOKEN_HEARTBEAT_MS);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") runVerification();
+    }, SESSION_TOKEN_HEARTBEAT_MS);
     window.addEventListener("focus", runVerification);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 

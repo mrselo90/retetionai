@@ -148,6 +148,9 @@ export function shellSetupProgress(
 const BOOTSTRAP_POLL_MS = 3_000;
 const BOOTSTRAP_POLL_MAX_MS = 15_000;
 const BOOTSTRAP_POLL_GIVE_UP_MS = 60_000;
+// Navigation and focus reuse a bootstrap younger than this instead of reloading
+// it (a Shopify billing check and several platform calls each time).
+const BOOTSTRAP_FRESH_MS = 30_000;
 
 export default function App() {
   const { apiKey } = useLoaderData<typeof loader>();
@@ -184,33 +187,44 @@ function AppShell() {
     locationSearchRef.current = location.search;
   });
 
-  const load = useCallback(() => {
+  // When the last complete (not pending) bootstrap arrived. Navigation and
+  // focus skip the reload inside BOOTSTRAP_FRESH_MS of it; the provisioning
+  // poll and "Try again" always load. Submissions need nothing here: React
+  // Router revalidates this fetcher itself after every action.
+  const lastFreshAtRef = useRef(0);
+
+  const load = useCallback((force = false) => {
+    if (!force && Date.now() - lastFreshAtRef.current < BOOTSTRAP_FRESH_MS) return;
     if (fetcherRef.current.state === 'idle') {
       fetcherRef.current.load(`/app/bootstrap${locationSearchRef.current}`);
     }
   }, []);
 
-  // Refresh on every navigation, so returning to Overview after billing,
-  // products or messaging shows the new progress, and whenever the merchant
-  // comes back to the tab.
+  // Refresh on navigation, so returning to Overview after billing, products or
+  // messaging shows the new progress, and whenever the merchant comes back to
+  // the tab.
   useEffect(() => {
     load();
   }, [load, location.pathname, location.search]);
 
   useEffect(() => {
+    const handleFocus = () => load();
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') load();
     };
-    window.addEventListener('focus', load);
+    window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.removeEventListener('focus', load);
+      window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [load]);
 
   const latest = fetcher.data;
   const latestFailed = isBootstrapFailure(latest);
+  useEffect(() => {
+    if (latest && !isBootstrapFailure(latest) && !latest.pending) lastFreshAtRef.current = Date.now();
+  }, [latest]);
   // Adjusted during render: keep the newest good data, flag the first load.
   if (latest && !latestFailed && latest !== lastGood) setLastGood(latest);
   if (latest && !hasLoadedOnce) setHasLoadedOnce(true);
@@ -230,7 +244,7 @@ function AppShell() {
         setPollGaveUp(true);
         return;
       }
-      load();
+      load(true);
       delay = Math.min(Math.round(delay * 1.5), BOOTSTRAP_POLL_MAX_MS);
       timer = window.setTimeout(tick, delay);
     };
@@ -241,7 +255,7 @@ function AppShell() {
   const retryBootstrap = useCallback(() => {
     setPollGaveUp(false);
     setPollRun((run) => run + 1);
-    load();
+    load(true);
   }, [load]);
 
   const bootstrapData = latest && !latestFailed ? latest : lastGood;
@@ -288,8 +302,23 @@ function AppShell() {
     navigation.state !== 'idle' || fetchers.some((item) => item.state === 'submitting')
   );
 
+  // Every paying store needs its own WhatsApp number linked; without it nothing
+  // is sent. Bootstrap only says linked or not (not whether it was linked
+  // before and dropped), so one banner covers both. Hidden while the status
+  // could not be read, so a platform hiccup does not raise a false alarm.
+  const whatsappDown = Boolean(
+    hasBillingApproved &&
+      bootstrapData?.whatsapp?.enabled &&
+      !bootstrapData.whatsapp.connected &&
+      !bootstrapData.whatsapp.unknown
+  );
+
+  // The WhatsApp banner already points at that step; don't stack a second one.
   const showSetupTrail =
-    setupProgress && !setupProgress.setupComplete && location.pathname !== '/app';
+    setupProgress &&
+    !setupProgress.setupComplete &&
+    location.pathname !== '/app' &&
+    !(whatsappDown && setupProgress.nextStep === 'whatsapp');
 
   // No Polaris React Frame or in-iframe wrapper: each route owns its s-page,
   // which handles the page width, padding and admin title bar.
@@ -324,6 +353,11 @@ function AppShell() {
                   message={bootstrapError}
                   retrying={fetcher.state !== 'idle'}
                   onRetry={retryBootstrap}
+                />
+              ) : null}
+              {whatsappDown ? (
+                <WhatsAppDownBanner
+                  onConnectPage={location.pathname.startsWith(REQUIRED_STEP_INFO.whatsapp.path)}
                 />
               ) : null}
               <ChatLimitBanner usage={bootstrapData?.chatUsage ?? null} />
@@ -385,6 +419,31 @@ function pageHeading(pathname: string) {
     .filter((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
     .sort((a, b) => b.to.length - a.to.length)[0];
   return match?.label ?? 'Recete';
+}
+
+/**
+ * Shown on every page while the plan is active but no WhatsApp number is
+ * linked: Recete sends from the store's own number, so nothing goes out.
+ */
+function WhatsAppDownBanner({ onConnectPage }: { onConnectPage: boolean }) {
+  const navigate = useNavigate();
+  return (
+    <s-banner tone="critical" heading="WhatsApp is not connected. No messages are being sent.">
+      <s-paragraph>
+        Recete sends messages from your store&apos;s own WhatsApp number. Until it is linked,
+        customers get no message after delivery and their replies are not answered.
+        {onConnectPage ? ' Link your number below to start again.' : ''}
+      </s-paragraph>
+      {onConnectPage ? null : (
+        <s-button
+          slot="secondary-actions"
+          onClick={() => navigate(REQUIRED_STEP_INFO.whatsapp.path)}
+        >
+          Connect WhatsApp
+        </s-button>
+      )}
+    </s-banner>
+  );
 }
 
 /**

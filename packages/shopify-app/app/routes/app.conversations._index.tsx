@@ -4,12 +4,14 @@ import { boundary } from '@shopify/shopify-app-react-router/server';
 import { useState } from 'react';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { extractPlatformErrorMessage, fetchMerchantConversations } from '../platform.server';
-import { AppPage, MetricCard, MetricGrid } from '../components/shell-ui';
+import { AppPage, MetricCard, MetricGrid, PageNav, parsePageParam } from '../components/shell-ui';
 
 /**
- * Conversations list on Shopify's Index table pattern. Filter tabs are
- * client-side: the loader already returns every thread with its status.
+ * Conversations list on Shopify's Index table pattern. The API pages the list
+ * (newest first); the filter tabs work on the page that is loaded.
  */
+
+const CONVERSATIONS_PAGE_SIZE = 50;
 
 type ConversationTab = 'all' | 'human' | 'ai' | 'resolved';
 
@@ -24,12 +26,25 @@ const CONVERSATION_TAB_LABELS: Record<ConversationTab, string> = {
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticateEmbeddedAdmin(request);
+  const page = parsePageParam(new URL(request.url).searchParams.get('page'));
 
   try {
-    return await fetchMerchantConversations(request);
+    const result = await fetchMerchantConversations(request, {
+      page,
+      limit: CONVERSATIONS_PAGE_SIZE,
+    });
+    return {
+      ...result,
+      total: result.total ?? result.conversations.length,
+      page: result.page ?? page,
+      limit: result.limit ?? CONVERSATIONS_PAGE_SIZE,
+    };
   } catch (error) {
     return {
       conversations: [],
+      total: 0,
+      page,
+      limit: CONVERSATIONS_PAGE_SIZE,
       unavailableReason: await extractPlatformErrorMessage(
         error,
         'Conversation data is unavailable.'
@@ -138,10 +153,10 @@ export default function ConversationsPage() {
 
       {/* ── Metrics ─────────────────────────────────────────────────── */}
       <MetricGrid>
-        <MetricCard label="Total" value={conversations.length} hint="All tracked threads." />
-        <MetricCard label="Needs reply" value={humanCount} hint="Threads in human queue." />
-        <MetricCard label="AI handling" value={aiCount} hint="Conversations owned by bot." />
-        <MetricCard label="Resolved" value={resolvedCount} hint="Closed threads." />
+        <MetricCard label="Total" value={data.total} hint="All conversations with your buyers." />
+        <MetricCard label="Needs reply" value={humanCount} hint="On this page, waiting for your team." />
+        <MetricCard label="AI handling" value={aiCount} hint="On this page, answered by the assistant." />
+        <MetricCard label="Resolved" value={resolvedCount} hint="On this page, closed." />
       </MetricGrid>
 
       {/* ── Conversation list ────────────────────────────────────────── */}
@@ -161,7 +176,7 @@ export default function ConversationsPage() {
           </s-stack>
         </s-box>
 
-        {conversations.length === 0 ? (
+        {conversations.length === 0 && !data.total ? (
           <s-grid gap="small-200" padding="large" justifyItems="center">
             <s-heading>No conversations yet</s-heading>
             <s-paragraph color="subdued">
@@ -171,7 +186,7 @@ export default function ConversationsPage() {
         ) : visible.length === 0 ? (
           <s-grid gap="small-200" padding="large" justifyItems="center">
             <s-heading>No conversations in this view</s-heading>
-            <s-paragraph color="subdued">Try a different tab.</s-paragraph>
+            <s-paragraph color="subdued">Try a different tab or page.</s-paragraph>
           </s-grid>
         ) : (
           <s-table>
@@ -234,6 +249,12 @@ export default function ConversationsPage() {
             </s-table-body>
           </s-table>
         )}
+        <PageNav
+          page={data.page}
+          limit={data.limit}
+          total={data.total}
+          noun="conversations"
+        />
       </s-section>
     </AppPage>
   );

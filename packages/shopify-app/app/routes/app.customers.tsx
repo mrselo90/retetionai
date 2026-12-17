@@ -16,6 +16,8 @@ import {
   EmptyCard,
   MetricCard,
   MetricGrid,
+  PageNav,
+  parsePageParam,
   SectionCard,
   SetupDependencyList,
   type SetupDependencyItem,
@@ -23,6 +25,8 @@ import {
   StatePanel,
   ValuePreview,
 } from '../components/shell-ui';
+
+const CUSTOMERS_PAGE_SIZE = 20;
 
 const EMPTY_OVERVIEW: ShopifyMerchantOverview = {
   merchant: { id: '', name: '' },
@@ -46,12 +50,16 @@ const EMPTY_OVERVIEW: ShopifyMerchantOverview = {
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticateEmbeddedAdmin(request);
 
+  const page = parsePageParam(new URL(request.url).searchParams.get('page'));
   const overviewResult = await settle(fetchMerchantOverviewFromRequest(request), EMPTY_OVERVIEW);
   const overview = overviewResult.value;
   const overviewUnavailable = !overviewResult.ok;
 
   try {
-    const customerData = await fetchMerchantCustomers(request, { page: 1, limit: 20 });
+    const customerData = await fetchMerchantCustomers(request, {
+      page,
+      limit: CUSTOMERS_PAGE_SIZE,
+    });
     return {
       overview,
       overviewUnavailable,
@@ -63,8 +71,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       overviewUnavailable,
       customers: [],
       total: 0,
-      page: 1,
-      limit: 20,
+      page,
+      limit: CUSTOMERS_PAGE_SIZE,
       unavailableReason: await extractPlatformErrorMessage(error, 'Customer data is unavailable.'),
     };
   }
@@ -111,8 +119,9 @@ export default function CustomersPage() {
   const hasOrders = progress.hasOrders;
   const setupReady = hasBilling && hasProducts && hasMessagingConfigured;
 
+  const totalCustomers = data.total || customers.length;
   const uiState: 'onboarding_incomplete' | 'ready_no_data' | 'has_data' =
-    customers.length > 0 ? 'has_data' : setupReady ? 'ready_no_data' : 'onboarding_incomplete';
+    totalCustomers > 0 ? 'has_data' : setupReady ? 'ready_no_data' : 'onboarding_incomplete';
 
   const primaryCta =
     uiState === 'has_data'
@@ -167,9 +176,9 @@ export default function CustomersPage() {
     },
     {
       label: 'Conversations',
-      state: customers.length > 0 ? 'completed' : hasOrders ? 'current' : 'locked',
+      state: totalCustomers > 0 ? 'completed' : hasOrders ? 'current' : 'locked',
       hint:
-        customers.length > 0
+        totalCustomers > 0
           ? 'Customer intelligence is active.'
           : hasOrders
             ? 'Waiting for first conversation signals.'
@@ -312,7 +321,7 @@ export default function CustomersPage() {
               unavailableReason
                 ? 'Risk and segment decisions should wait until the latest customer data loads.'
                 : highRiskCount > 0
-                  ? `${highRiskCount} customer${highRiskCount === 1 ? '' : 's'} currently show elevated churn risk.`
+                  ? `${highRiskCount} customer${highRiskCount === 1 ? '' : 's'} on this page show elevated churn risk.`
                   : 'Use this screen to prioritize retention actions and monitor customer health.'
             }
             tone={unavailableReason || highRiskCount > 0 ? 'attention' : 'success'}
@@ -321,24 +330,24 @@ export default function CustomersPage() {
 
           <MetricGrid>
             <MetricCard
-              label="Visible customers"
-              value={data.total || customers.length}
-              hint="Buyer records visible in the current shell batch."
+              label="Customers"
+              value={totalCustomers}
+              hint="Buyers Recete has a record for."
             />
             <MetricCard
-              label="At risk"
+              label="At risk on this page"
               value={highRiskCount}
               hint="Customers with high churn probability."
             />
             <MetricCard
-              label="Engaged"
+              label="Engaged on this page"
               value={engagedCount}
-              hint="Customers with active conversation history."
+              hint="Customers who have messaged on WhatsApp."
             />
             <MetricCard
-              label="Page size"
-              value={data.limit || 20}
-              hint="Customer records loaded for the current shell view."
+              label="Showing"
+              value={customers.length}
+              hint={`Page ${data.page || 1}, up to ${data.limit || CUSTOMERS_PAGE_SIZE} customers at a time.`}
             />
           </MetricGrid>
 
@@ -430,6 +439,12 @@ export default function CustomersPage() {
                 />
               ))}
             </s-grid>
+            <PageNav
+              page={data.page || 1}
+              limit={data.limit || CUSTOMERS_PAGE_SIZE}
+              total={totalCustomers}
+              noun="customers"
+            />
           </SectionCard>
         </>
       ) : null}

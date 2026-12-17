@@ -96,7 +96,8 @@ export async function persistMessagingSetup(
     if (trimmed) {
       nextPersonaSettings.bot_name = trimmed;
     } else {
-      delete nextPersonaSettings.bot_name;
+      // null, not delete: the API merges, so a missing key keeps the old name.
+      nextPersonaSettings.bot_name = null;
     }
   }
 
@@ -106,7 +107,7 @@ export async function persistMessagingSetup(
     if (trimmed) {
       nextPersonaSettings.whatsapp_welcome_template = trimmed;
     } else {
-      delete nextPersonaSettings.whatsapp_welcome_template;
+      nextPersonaSettings.whatsapp_welcome_template = null;
     }
   }
 

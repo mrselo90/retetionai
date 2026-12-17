@@ -22,15 +22,25 @@ conversations.use('/*', requireActiveSubscription as any);
 
 /**
  * List conversations
- * GET /api/conversations
- * Returns list of conversations with user info and last message
+ * GET /api/conversations?page=1&limit=100
+ * Returns list of conversations with user info and last message, plus
+ * total/page/limit so callers can page. Without page/limit it returns the
+ * newest 100, as it always did.
  */
 conversations.get('/', async (c) => {
   try {
     const merchantId = c.get('merchantId') as string;
     const authMethod = c.get('authMethod') as 'jwt' | 'shopify' | 'internal' | undefined;
+    const rawPage = c.req.query('page');
+    const rawLimit = c.req.query('limit');
+    const page = Math.max(1, Number.parseInt(rawPage || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(rawLimit || '100', 10) || 100));
+    const offset = (page - 1) * limit;
     const cacheKey = `conversations:${merchantId}`;
-    const cached = (await getCachedApiResponse(cacheKey)) as { conversations: any[] } | null;
+    // The default view keeps the bare key, which the reply route invalidates.
+    // Paged views use their own keys and simply expire after the short TTL.
+    const cacheParams = rawPage || rawLimit ? { page, limit } : undefined;
+    const cached = (await getCachedApiResponse(cacheKey, cacheParams)) as { conversations: any[] } | null;
 
     if (cached) {
       logPersonalDataAccess({
@@ -47,25 +57,18 @@ conversations.get('/', async (c) => {
 
     const serviceClient = getSupabaseServiceClient();
 
-    // Get merchant's users
-    const { data: merchantUsers } = await serviceClient
-      .from('users')
-      .select('id')
-      .eq('merchant_id', merchantId);
-
-    const userIds = merchantUsers?.map((u) => u.id) || [];
-
-    if (userIds.length === 0) {
-      return c.json({ conversations: [] });
-    }
-
-    // Get conversations
-    const { data: conversationsData, error } = await serviceClient
+    // Scope through the user join rather than loading every user id of the
+    // merchant first: conversations.merchant_id is not set by every writer, so
+    // it cannot be trusted on its own yet.
+    const { data: conversationsData, error, count } = await serviceClient
       .from('conversations')
-      .select('id, user_id, order_id, updated_at, history, current_state, conversation_status')
-      .in('user_id', userIds)
+      .select(
+        'id, user_id, order_id, updated_at, history, current_state, conversation_status, users!inner(merchant_id)',
+        { count: 'exact' }
+      )
+      .eq('users.merchant_id', merchantId)
       .order('updated_at', { ascending: false })
-      .limit(100);
+      .range(offset, offset + limit - 1);
 
     if (error) {
       return c.json({ error: 'Failed to fetch conversations' }, 500);
@@ -170,7 +173,12 @@ conversations.get('/', async (c) => {
       };
     });
 
-    const payload = { conversations: formattedConversations };
+    const payload = {
+      conversations: formattedConversations,
+      total: count ?? formattedConversations.length,
+      page,
+      limit,
+    };
 
     logPersonalDataAccess({
       merchantId,
@@ -181,7 +189,7 @@ conversations.get('/', async (c) => {
       recordCount: formattedConversations.length,
     });
 
-    await setCachedApiResponse(cacheKey, payload, CONVERSATIONS_CACHE_TTL_SECONDS);
+    await setCachedApiResponse(cacheKey, payload, CONVERSATIONS_CACHE_TTL_SECONDS, cacheParams);
     return c.json(payload);
   } catch (error) {
     return c.json(

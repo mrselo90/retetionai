@@ -804,11 +804,22 @@ export async function fetchMerchantProductFacts(request: Request, productIds: st
   if (!Array.isArray(productIds) || productIds.length === 0) {
     return { facts: [] as ProductFactsSnapshot[] };
   }
-  const query = new URLSearchParams();
-  query.set('product_ids', productIds.join(','));
-  return (await internalMerchantRequest(request, `/api/products/facts?${query.toString()}`)) as {
-    facts: ProductFactsSnapshot[];
-  };
+  // POST in chunks: a few hundred ids in a GET URL broke the products page.
+  const FACTS_CHUNK = 200;
+  const chunks: string[][] = [];
+  for (let i = 0; i < productIds.length; i += FACTS_CHUNK) {
+    chunks.push(productIds.slice(i, i + FACTS_CHUNK));
+  }
+  const results = await Promise.all(
+    chunks.map(
+      (chunk) =>
+        internalMerchantRequest(request, '/api/products/facts', {
+          method: 'POST',
+          body: JSON.stringify({ product_ids: chunk }),
+        }) as Promise<{ facts: ProductFactsSnapshot[] }>
+    )
+  );
+  return { facts: results.flatMap((result) => result.facts || []) };
 }
 
 export async function fetchMerchantMappingData(request: Request) {
@@ -957,9 +968,20 @@ export async function triggerTestOrderFlow(
   return { success: true, externalOrderId };
 }
 
-export async function fetchMerchantConversations(request: Request) {
-  return (await internalMerchantRequest(request, '/api/conversations')) as {
+export async function fetchMerchantConversations(
+  request: Request,
+  input?: { page?: number; limit?: number }
+) {
+  const query = new URLSearchParams();
+  if (input?.page) query.set('page', String(input.page));
+  if (input?.limit) query.set('limit', String(input.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return (await internalMerchantRequest(request, `/api/conversations${suffix}`)) as {
     conversations: MerchantConversation[];
+    /** Older API builds omit these; treat them as optional. */
+    total?: number;
+    page?: number;
+    limit?: number;
   };
 }
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 /*
  * Shared page pieces, on Polaris web components and App Home compositions.
@@ -374,6 +374,66 @@ export function ValuePreview({ items }: { items: Array<{ title: string; descript
           </s-stack>
         </s-section>
       ))}
+    </s-grid>
+  );
+}
+
+/** Read a 1-based page number from a search param; anything odd is page 1. */
+export function parsePageParam(value: string | null | undefined) {
+  const page = Number.parseInt(value || '1', 10);
+  return Number.isFinite(page) && page > 0 ? page : 1;
+}
+
+/**
+ * Previous/next paging for server-paged lists. The page lives in the `page`
+ * search param so the browser back button and reloads keep the position.
+ */
+export function PageNav({
+  page,
+  limit,
+  total,
+  noun,
+}: {
+  page: number;
+  limit: number;
+  total: number;
+  noun: string;
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const pageCount = Math.max(1, Math.ceil(total / Math.max(1, limit)));
+  if (pageCount <= 1 && page <= 1) return null;
+
+  const goTo = (next: number) => {
+    const params = new URLSearchParams(location.search);
+    if (next <= 1) params.delete('page');
+    else params.set('page', String(next));
+    const query = params.toString();
+    navigate(`${location.pathname}${query ? `?${query}` : ''}`);
+  };
+
+  const first = total === 0 ? 0 : (page - 1) * limit + 1;
+  const last = Math.min(total, page * limit);
+
+  return (
+    <s-grid gridTemplateColumns="1fr auto" gap="small-300" padding="base" alignItems="center">
+      <s-text color="subdued">
+        {`Page ${page} of ${pageCount} · ${first}–${last} of ${total} ${noun}`}
+      </s-text>
+      <s-stack direction="inline" gap="small-200">
+        <s-button
+          icon="chevron-left"
+          accessibilityLabel="Previous page"
+          disabled={page <= 1 || undefined}
+          onClick={() => goTo(page - 1)}
+        />
+        <s-button
+          icon="chevron-right"
+          accessibilityLabel="Next page"
+          disabled={page >= pageCount || undefined}
+          onClick={() => goTo(page + 1)}
+        />
+      </s-stack>
     </s-grid>
   );
 }
