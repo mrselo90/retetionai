@@ -22,7 +22,15 @@ import {
 async function loadSetupWhatsApp(request: Request) {
   try {
     const status = await fetchWhatsAppConnection(request);
-    return { enabled: status.available, connected: status.status === 'connected' };
+    // status and lastError let the shell say why messages stopped (logged out,
+    // temporarily banned, dropped) instead of one generic "not connected".
+    return {
+      enabled: status.available,
+      connected: status.status === 'connected',
+      status: status.status,
+      lastError: status.lastError ?? null,
+      everConnected: Boolean(status.connectedAt || status.phone),
+    };
   } catch {
     return { enabled: true, connected: false, unknown: true };
   }

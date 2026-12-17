@@ -358,6 +358,7 @@ function AppShell() {
               {whatsappDown ? (
                 <WhatsAppDownBanner
                   onConnectPage={location.pathname.startsWith(REQUIRED_STEP_INFO.whatsapp.path)}
+                  state={bootstrapData?.whatsapp as WhatsAppBannerState | undefined}
                 />
               ) : null}
               <ChatLimitBanner usage={bootstrapData?.chatUsage ?? null} />
@@ -425,13 +426,52 @@ function pageHeading(pathname: string) {
  * Shown on every page while the plan is active but no WhatsApp number is
  * linked: Recete sends from the store's own number, so nothing goes out.
  */
-function WhatsAppDownBanner({ onConnectPage }: { onConnectPage: boolean }) {
+type WhatsAppBannerState = {
+  status?: string | null;
+  lastError?: string | null;
+  everConnected?: boolean;
+};
+
+/** Heading and reason for the banner, from the line's last known state. */
+export function whatsappDownCopy(state: WhatsAppBannerState | null | undefined): { heading: string; reason: string } {
+  const lastError = String(state?.lastError || '').toLowerCase();
+  if (lastError.startsWith('temporarily_banned')) {
+    return {
+      heading: 'WhatsApp has temporarily restricted your number. No messages are being sent.',
+      reason: 'Recete paused messages and will try again when the restriction ends. You can also link another number.',
+    };
+  }
+  if (state?.status === 'logged_out') {
+    return {
+      heading: 'Your WhatsApp number was logged out. No messages are being sent.',
+      reason: 'The link was removed from the phone (Linked devices). Link the number again to resume.',
+    };
+  }
+  if (state?.everConnected) {
+    return {
+      heading: 'WhatsApp disconnected. No messages are being sent.',
+      reason: 'Recete keeps trying to reconnect. If this stays, open WhatsApp on the phone and link the number again.',
+    };
+  }
+  return {
+    heading: 'WhatsApp is not connected. No messages are being sent.',
+    reason: 'Recete sends messages from your store\'s own WhatsApp number. Until it is linked, customers get no message after delivery and their replies are not answered.',
+  };
+}
+
+function WhatsAppDownBanner({
+  onConnectPage,
+  state,
+}: {
+  onConnectPage: boolean;
+  state?: WhatsAppBannerState | null;
+}) {
   const navigate = useNavigate();
+  const copy = whatsappDownCopy(state);
   return (
-    <s-banner tone="critical" heading="WhatsApp is not connected. No messages are being sent.">
+    <s-banner tone="critical" heading={copy.heading}>
       <s-paragraph>
-        Recete sends messages from your store&apos;s own WhatsApp number. Until it is linked,
-        customers get no message after delivery and their replies are not answered.
+        {copy.reason}
         {onConnectPage ? ' Link your number below to start again.' : ''}
       </s-paragraph>
       {onConnectPage ? null : (
