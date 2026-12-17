@@ -13,7 +13,7 @@ must be URL-encoded. Never commit it.
 Production was migrated by hand and had no `public._migrations`. Before the
 tooling below can be used there, record what is already live:
 
-1. Confirm migrations `000`..`051` are live (spot-check the objects the newest
+1. Confirm migrations `000`..`055` are live (spot-check the objects the newest
    ones create).
 2. Run once:
    ```bash
