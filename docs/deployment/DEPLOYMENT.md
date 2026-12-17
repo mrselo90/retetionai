@@ -130,35 +130,37 @@ vercel --prod
 
 ## CI/CD Pipeline
 
-The project includes a GitHub Actions workflow (`.github/workflows/ci.yml`) that:
+- `.github/workflows/ci.yml` ("CI/CD Pipeline"): lint, typecheck, build, tests
+  and the Go wa-worker (`go vet`, `go test`) on every push and PR.
+- `.github/workflows/deploy.yml`: runs only after "CI/CD Pipeline" succeeds on
+  `main` (or by hand via workflow_dispatch). It SSHes to the droplet,
+  fast-forwards to the tested commit, `pnpm install --frozen-lockfile`, builds
+  with `scripts/deploy/build-release.sh`, reloads PM2 from
+  `ecosystem.config.cjs`, and health-checks api, web, shopify-shell and the
+  PM2 status of every declared process. A failed check rolls back
+  automatically. Docs-only changes are not deployed. One deploy at a time
+  (`concurrency: deploy-prod`).
 
-1. **Lints and type-checks** code on every push
-2. **Builds** all packages
-3. **Runs tests** (if available)
-4. **Deploys** to staging (on `develop` branch)
-5. **Deploys** to production (on `main` branch)
-
-### Manual Deployment Script
+### Manual deploy / rollback on the server
 
 ```bash
-./scripts/deploy.sh staging
-./scripts/deploy.sh production
+cd /root/retetionai
+./deploy.sh              # pull main, install, build-release, reload, verify
+./rollback.sh <commit>   # reset to <commit> (default HEAD~1), rebuild, reload
 ```
 
 ## Database Migrations
 
-Before deploying, ensure database migrations are run:
+Migrations are not applied by the deploy. Apply pending ones before deploying
+code that depends on them:
 
 ```bash
-# Using Supabase CLI
-supabase db push
-
-# Or manually via SQL
-psql $DATABASE_URL < supabase/migrations/001_initial_schema.sql
-psql $DATABASE_URL < supabase/migrations/002_rls_policies.sql
-psql $DATABASE_URL < supabase/migrations/003_api_key_rotation.sql
-psql $DATABASE_URL < supabase/migrations/004_subscription_system.sql
+DATABASE_URL="postgres://..." scripts/db/pending-migrations.sh   # read-only list
+DATABASE_URL="postgres://..." supabase/run-migrations.sh         # apply + record
 ```
+
+A database without `public._migrations` must be baselined once first
+(`scripts/db/baseline-migrations.sql`). Details: `supabase/RUN_MIGRATIONS.md`.
 
 ## Health Checks
 

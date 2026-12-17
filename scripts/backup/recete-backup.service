@@ -1,0 +1,20 @@
+# Encrypted off-site database backup. Installed and triggered by
+# recete-backup.timer; see docs/deployment/BACKUPS.md.
+[Unit]
+Description=Recete encrypted database backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# DATABASE_URL comes from the app's .env; the backup secrets live in their own
+# root-only file so the app processes never see the encryption key.
+EnvironmentFile=/root/retetionai/.env
+EnvironmentFile=/etc/recete/backup.env
+ExecStart=/root/retetionai/scripts/backup/backup-db.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=2h
+PrivateTmp=true
+NoNewPrivileges=true

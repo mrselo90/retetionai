@@ -4,13 +4,12 @@
 #   * it needs a real OPENAI_API_KEY and spends money on every run
 #   * it needs a reachable API instance with a seeded merchant, so it is not
 #     hermetic and would be flaky as a required check
-#   * ci.yml already runs `pnpm -r test`, which currently has 8 failing tests;
-#     stacking a paid, non-hermetic gate on top of a red suite would not tell
-#     anyone anything new
+#   * ci.yml already gates merges and deploys on `pnpm -r test`; a paid,
+#     non-hermetic eval would only add flakiness to that gate
 #
 # So it runs on demand (and weekly, to catch drift), and its result is a report
 # to read rather than a gate to satisfy. Promote it to a required check once the
-# golden set has expected answers and the existing suite is green.
+# golden set has stable expected answers.
 name: RAG Eval
 
 on:
@@ -37,9 +36,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No `version`: action-setup v4 reads packageManager (pnpm@8.15.0) from
+      # package.json, the same pnpm that wrote the lockfile.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
 
       - uses: actions/setup-node@v4
         with:

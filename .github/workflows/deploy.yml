@@ -1,28 +1,97 @@
 name: Deploy to Production
 
+# Deploys only a commit that passed CI. A push to main runs "CI/CD Pipeline"
+# (lint, typecheck, build, tests); when that run succeeds this workflow starts
+# for the same commit. A red CI run never reaches the server.
 on:
-  push:
-    branches:
-      - main
-    # Docs and notes don't change what runs; deploying them restarts every
-    # service for nothing and drops requests in flight.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  workflow_run:
+    workflows: ['CI/CD Pipeline']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: # Manual deploy of the current main from the GitHub UI
+
+# One deploy at a time, never cancelled half-way (a cancelled SSH session can
+# leave the server between build and reload). A newer run waits its turn.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
+  changes:
+    name: Decide whether to deploy
+    runs-on: ubuntu-latest
+    # Only a green CI run of a push to main (not a PR whose branch is called main).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    outputs:
+      sha: ${{ steps.decide.outputs.sha }}
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      # Docs and notes don't change what runs; deploying them restarts every
+      # service for nothing. workflow_run has no paths-ignore, so compare with
+      # the commit of the last successful deploy run and skip when everything
+      # in between is docs/** or *.md. Any doubt (no previous run, unknown
+      # commit) deploys.
+      - name: Compute changed files
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          PREV=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --status success \
+            --limit 20 --json headSha,event \
+            --jq '[.[] | select(.event=="workflow_run" or .event=="workflow_dispatch" or .event=="push")][0].headSha // ""' || echo "")
+          if [ -z "$PREV" ] || ! git cat-file -e "$PREV^{commit}" 2>/dev/null; then
+            echo "No usable previous deploy commit ($PREV); deploying."
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          CHANGED=$(git diff --name-only "$PREV" "$SHA")
+          echo "Changed since $PREV:"; echo "$CHANGED"
+          if [ -z "$CHANGED" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if echo "$CHANGED" | grep -Ev '^docs/|\.md$' >/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Docs-only change; skipping deploy."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy:
     name: Deploy to VPS
     runs-on: ubuntu-latest
-    
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+
     steps:
       - name: Execute deployment commands via SSH
         uses: appleboy/ssh-action@v1.2.5
+        env:
+          DEPLOY_SHA: ${{ needs.changes.outputs.sha }}
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
+          # The commit CI tested. Deploying it (not whatever main is by now)
+          # keeps the "only tested code ships" promise.
+          envs: DEPLOY_SHA
           script: |
             # Abort on the first failing command. This lives in the script rather
             # than the action's `script_stop` input, which exists in v1.0.3 but
@@ -64,11 +133,18 @@ jobs:
             DEPLOYED_SHA=$(git rev-parse HEAD)
             echo "   currently deployed: $DEPLOYED_SHA"
 
-            echo "📦 Pulling latest code..."
-            git pull origin main
-            
+            echo "📦 Fetching $DEPLOY_SHA..."
+            git fetch origin main
+            # Fast-forward to the tested commit. If an earlier queued run is
+            # older than what is already live, this is a no-op ("Already up to
+            # date"), never a step back.
+            git merge --ff-only "$DEPLOY_SHA"
+            echo "   now at $(git rev-parse HEAD)"
+
             echo "📥 Installing dependencies..."
-            pnpm install
+            # Frozen: the server installs exactly the lockfile CI tested, and a
+            # lockfile out of step with package.json fails here, not at runtime.
+            pnpm install --frozen-lockfile
 
             # Supabase migrations are NOT run here. DATABASE_URL is not passed into
             # this SSH session, so the step could only ever take its skip branch —
@@ -144,12 +220,28 @@ jobs:
             # perfectly healthy API: SSR still answers 200 while the client
             # chunks 404. Checking only :3002 would wave it straight through.
             echo "🏥 Running post-deploy health check..."
+            # The shell's /app/health is unauthenticated and answers 200 only
+            # when it can reach the API too.
             API_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3002/health || echo "000")
             WEB_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3001/ || echo "000")
-            echo "   api=$API_STATUS web=$WEB_STATUS"
+            SHELL_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3003/app/health || echo "000")
+            # workers and wa-worker serve no HTTP; check PM2 has every process
+            # the ecosystem config declares (wa-worker only once it is set up)
+            # online, every cluster instance included.
+            PM2_DOWN=$(pm2 jlist 2>/dev/null | node -e '
+              const apps = require(process.cwd() + "/ecosystem.config.cjs").apps.map(a => a.name);
+              let d = ""; process.stdin.on("data", c => d += c).on("end", () => {
+                let list = []; try { list = JSON.parse(d || "[]"); } catch {}
+                const down = apps.filter(n => {
+                  const ps = list.filter(p => p.name === n);
+                  return ps.length === 0 || ps.some(p => p.pm2_env.status !== "online");
+                });
+                console.log(down.join(" "));
+              });' || echo "pm2-unreadable")
+            echo "   api=$API_STATUS web=$WEB_STATUS shell=$SHELL_STATUS pm2_not_online=${PM2_DOWN:-none}"
 
-            if [ "$API_STATUS" != "200" ] || [ "$WEB_STATUS" != "200" ]; then
-              echo "❌ Health check failed (api=$API_STATUS web=$WEB_STATUS). Rolling back to $DEPLOYED_SHA..."
+            if [ "$API_STATUS" != "200" ] || [ "$WEB_STATUS" != "200" ] || [ "$SHELL_STATUS" != "200" ] || [ -n "$PM2_DOWN" ]; then
+              echo "❌ Health check failed (api=$API_STATUS web=$WEB_STATUS shell=$SHELL_STATUS pm2_not_online=$PM2_DOWN). Rolling back to $DEPLOYED_SHA..."
 
               # `git reset --hard`, not `git checkout HEAD~1`: checkout leaves the
               # server on a detached HEAD, and then every later `git pull origin
@@ -162,7 +254,7 @@ jobs:
               # the broken build — the opposite of what a rollback is for.
               set +e
               git reset --hard "$DEPLOYED_SHA"
-              pnpm install
+              pnpm install --frozen-lockfile
               # The previous commit's build folders are normally still there
               # (kept by prune-releases.sh), so this mostly just points back. A
               # commit from before per-deploy builds has no script: build in place.
@@ -174,7 +266,7 @@ jobs:
                 echo "🚨 Rollback BUILD FAILED. The tree is back on $DEPLOYED_SHA but"
                 echo "   its build is not in place, so the services are still serving the"
                 echo "   bad build. Fix by hand, from /root/retetionai:"
-                echo "   pnpm install && scripts/deploy/build-release.sh && pm2 startOrReload ecosystem.config.cjs --update-env"
+                echo "   pnpm install --frozen-lockfile && scripts/deploy/build-release.sh && pm2 startOrReload ecosystem.config.cjs --update-env"
               fi
               set -e
               exit 1

@@ -1,50 +1,46 @@
-# Migration'ları Çalıştırma - Hızlı Kılavuz
+# Running database migrations
 
-## Database Bilgileri
-- **Connection String**: `postgresql://postgres.<project-ref>:[url-encoded-password]@aws-1-<region>.pooler.supabase.com:5432/postgres`
-- **Project URL**: `https://clcqmasqkfdcmznwdrbx.supabase.co`
-- **Not**: Şifre içinde `?`, `@`, `#`, `%` gibi karakterler varsa URL-encode edilmelidir. Örnek: `selomelo26?` -> `selomelo26%3F`
+Migrations live in `supabase/migrations/NNN_*.sql` and are applied in filename
+order. Applied files are recorded in `public._migrations`; nothing applies
+them automatically (not the GitHub deploy, not `deploy.sh`).
 
-## Adım 1: API Keys'i Alın
+`DATABASE_URL` is the Supabase Postgres connection string (Dashboard ->
+Settings -> Database). Characters such as `?`, `@`, `#`, `%` in the password
+must be URL-encoded. Never commit it.
 
-1. [Supabase Dashboard](https://supabase.com/dashboard/project/clcqmasqkfdcmznwdrbx) → Projenize gidin
-2. Sol menüden **"Settings"** → **"API"** seçin
-3. Şu bilgileri kopyalayın:
-   - **anon public** key → `.env` dosyasındaki `SUPABASE_ANON_KEY`'e yapıştırın
-   - **service_role** key → `.env` dosyasındaki `SUPABASE_SERVICE_ROLE_KEY`'e yapıştırın
+## One-time: baseline an existing database
 
-## Adım 2: Migration'ları Çalıştırın
+Production was migrated by hand and had no `public._migrations`. Before the
+tooling below can be used there, record what is already live:
 
-### Yöntem A: SQL Editor (En Kolay)
+1. Confirm migrations `000`..`051` are live (spot-check the objects the newest
+   ones create).
+2. Run once:
+   ```bash
+   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/db/baseline-migrations.sql
+   ```
 
-1. Supabase Dashboard → **"SQL Editor"** → **"New Query"**
-2. `supabase/migrations/001_initial_schema.sql` dosyasını açın ve tüm içeriği kopyalayın
-3. SQL Editor'e yapıştırın ve **"Run"** (Cmd+Enter)
-4. ✅ Başarılı mesajını bekleyin
-5. Yeni query açın
-6. `supabase/migrations/002_rls_policies.sql` dosyasını açın ve tüm içeriği kopyalayın
-7. SQL Editor'e yapıştırın ve **"Run"**
-8. ✅ Başarılı mesajını bekleyin
+`supabase/run-migrations.sh` refuses to run against a database without
+`public._migrations`, so it can never re-run `000_complete_setup.sql` on
+production by accident.
 
-### Yöntem B: psql (Terminal)
-
-Eğer psql yüklüyse:
+## Every time a migration is added
 
 ```bash
-cd /Users/sboyuk/Desktop/retention-agent-ai
-psql "postgresql://postgres.<project-ref>:[url-encoded-password]@aws-1-<region>.pooler.supabase.com:5432/postgres" -f supabase/migrations/001_initial_schema.sql
-psql "postgresql://postgres.<project-ref>:[url-encoded-password]@aws-1-<region>.pooler.supabase.com:5432/postgres" -f supabase/migrations/002_rls_policies.sql
+# What is pending (read-only; exit 3 when something is pending)
+DATABASE_URL="postgres://..." scripts/db/pending-migrations.sh
+
+# Apply the pending files in order and record them
+DATABASE_URL="postgres://..." supabase/run-migrations.sh
 ```
 
-## Adım 3: Doğrulama
+Apply migrations before deploying code that depends on them.
 
-SQL Editor'de şu sorguyu çalıştırın:
+## Brand-new empty database
 
-```sql
-SELECT table_name 
-FROM information_schema.tables 
-WHERE table_schema = 'public' 
-ORDER BY table_name;
+```bash
+DATABASE_URL="postgres://..." supabase/run-migrations.sh --init
 ```
 
-11 tablo görünmeli: analytics_events, conversations, external_events, integrations, knowledge_chunks, merchants, orders, products, scheduled_tasks, sync_jobs, users
+`--init` creates `public._migrations` and applies everything from `000`. It
+refuses if the `public` schema already has tables.

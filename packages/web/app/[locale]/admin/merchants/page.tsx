@@ -66,30 +66,6 @@ export default function AdminMerchantsPage() {
     /** Bumped to refetch the merchant list for the current AI window. */
     const [merchantsReloadKey, setMerchantsReloadKey] = useState(0);
 
-    const handleSetLimit = async (merchantId: string, currentLimit: number) => {
-        const amountStr = prompt(`Enter new Capped Amount for merchant (Current: $${currentLimit})`, currentLimit.toString());
-        if (!amountStr) return;
-        const amount = Number(amountStr);
-        if (isNaN(amount) || amount <= 0) {
-            toast.error('Invalid amount. Must be a positive number.');
-            return;
-        }
-
-        try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session) return;
-
-            await authenticatedRequest('/api/admin/set-capped-amount', session.access_token, {
-                method: 'POST',
-                body: JSON.stringify({ merchantId, cappedAmount: amount })
-            });
-            toast.success(`Capped amount requested to $${amount}`);
-            setMerchantsReloadKey((key) => key + 1);
-        } catch (err) {
-            toast.error(getErrorMessage(err, 'Failed to update limit'));
-        }
-    };
-
     const handleImpersonate = async (merchantId: string) => {
         setImpersonatingMap(prev => ({ ...prev, [merchantId]: true }));
         try {
@@ -281,14 +257,6 @@ export default function AdminMerchantsPage() {
                                     variant="secondary"
                                     size="sm"
                                     disabled={impersonatingMap[merchant.id]}
-                                    onClick={() => handleSetLimit(merchant.id, merchant.settings?.capped_amount || 100)}
-                                >
-                                    Set Limit
-                                </Button>
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled={impersonatingMap[merchant.id]}
                                     loading={!!impersonatingMap[merchant.id]}
                                     onClick={() => handleImpersonate(merchant.id)}
                                 >
@@ -416,14 +384,6 @@ export default function AdminMerchantsPage() {
                                         </td>
                                         <td>
                                             <div className="flex items-center justify-center gap-2">
-                                                <Button
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    disabled={impersonatingMap[merchant.id]}
-                                                    onClick={() => handleSetLimit(merchant.id, merchant.settings?.capped_amount || 100)}
-                                                >
-                                                    Set Limit
-                                                </Button>
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"

@@ -43,21 +43,26 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 export PNPM_HOME="/root/.local/share/pnpm"
 export PATH="$PNPM_HOME:$PATH"
-pnpm install
+pnpm install --frozen-lockfile
 
 echo -e "${YELLOW}Step 3: Building...${NC}"
 # `set -e` would abort here on a failed build, leaving the services on whatever
 # broken build prompted the rollback. Say so loudly instead.
-if ! pnpm build; then
-  echo -e "${RED}Build FAILED at ${ROLLBACK_TARGET}. Tree is moved but .next is not"
-  echo -e "rebuilt, so the services still serve the previous build.${NC}"
+# build-release.sh, as deploy.yml's rollback does: PM2 serves the folders named
+# in .next-current / .build-current, which only that script writes. A target's
+# folder that is still on disk (kept by prune-releases.sh) is reused as is. A
+# commit from before per-deploy builds has no script and builds in place.
+if [ -x scripts/deploy/build-release.sh ]; then BUILD=scripts/deploy/build-release.sh; else BUILD="pnpm build"; fi
+if ! $BUILD; then
+  echo -e "${RED}Build FAILED at ${ROLLBACK_TARGET}. Tree is moved but the build"
+  echo -e "pointers are unchanged, so the services still serve the previous build.${NC}"
   exit 1
 fi
 
 echo -e "${YELLOW}Step 4: Restarting services...${NC}"
 # ecosystem.config.cjs, not `restart all`: this PM2 instance also runs unrelated
 # projects, and a plain restart reuses stale saved process definitions.
-pm2 startOrRestart ecosystem.config.cjs --update-env
+pm2 startOrReload ecosystem.config.cjs --update-env </dev/null >/dev/null 2>&1
 
 echo -e "${YELLOW}Step 5: Health check...${NC}"
 sleep 8
@@ -65,12 +70,13 @@ sleep 8
 # SSR answers 200 while the client chunks 404.
 HEALTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3002/health || echo "000")
 WEB_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3001/ || echo "000")
-echo -e "api=${HEALTH_STATUS} web=${WEB_STATUS}"
-if [ "$HEALTH_STATUS" = "200" ] && [ "$WEB_STATUS" = "200" ]; then
+SHELL_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3003/app/health || echo "000")
+echo -e "api=${HEALTH_STATUS} web=${WEB_STATUS} shell=${SHELL_STATUS}"
+if [ "$HEALTH_STATUS" = "200" ] && [ "$WEB_STATUS" = "200" ] && [ "$SHELL_STATUS" = "200" ]; then
   echo -e "${GREEN}Rollback successful! Health check passed.${NC}"
   echo -e "Rolled back from ${CURRENT_COMMIT} to $(git rev-parse HEAD)"
 else
-  echo -e "${RED}WARNING: Health check failed after rollback (api=${HEALTH_STATUS} web=${WEB_STATUS}).${NC}"
+  echo -e "${RED}WARNING: Health check failed after rollback (api=${HEALTH_STATUS} web=${WEB_STATUS} shell=${SHELL_STATUS}).${NC}"
   echo -e "${RED}Manual intervention required.${NC}"
   exit 1
 fi
