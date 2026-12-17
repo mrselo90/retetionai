@@ -5,7 +5,7 @@
 
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
-import { requireActiveSubscription } from '../middleware/billingMiddleware.js';
+import { requireActiveSubscription, requirePaidSubscription } from '../middleware/billingMiddleware.js';
 import { formatRAGResultsForLLM, getOrderProductContext } from '../lib/rag.js';
 import { getCachedRAGQuery, setCachedRAGQuery } from '../lib/cache.js';
 import { UnifiedRetrievalService } from '../lib/unifiedRetrieval.js';
@@ -21,7 +21,9 @@ rag.use('/*', requireActiveSubscription as any);
  * Query knowledge base (semantic search)
  * POST /api/rag/query
  */
-rag.post('/query', async (c) => {
+// Both spend OpenAI tokens (query embeddings), so they need an approved plan,
+// not the open-ended 'trial' an install starts in.
+rag.post('/query', requirePaidSubscription as any, async (c) => {
   const merchantId = c.get('merchantId');
   const body = await c.req.json();
 
@@ -156,7 +158,7 @@ rag.get('/order/:orderId/context', async (c) => {
  * Test RAG endpoint (for development)
  * POST /api/rag/test
  */
-rag.post('/test', async (c) => {
+rag.post('/test', requirePaidSubscription as any, async (c) => {
   const merchantId = c.get('merchantId');
   const body = await c.req.json();
 

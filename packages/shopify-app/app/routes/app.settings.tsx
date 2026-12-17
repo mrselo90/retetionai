@@ -7,17 +7,13 @@ import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { shellSetupProgress, useAppBootstrapData } from './app';
 import { PlanGate } from '../components/PlanGate';
 import {
-  cancelMerchantAddon,
   deleteMerchantDataFromAdminPanel,
-  fetchMerchantAddons,
   fetchMerchantGuardrails,
   fetchMerchantMultiLangSettings,
   fetchMerchantOverviewFromRequest,
   fetchMerchantSettings,
   settle,
-  subscribeMerchantAddon,
   updateMerchantGuardrails,
-  type MerchantAddon,
   type MerchantGuardrail,
   type MerchantSettingsRecord,
   type ShopifyMerchantOverview,
@@ -43,7 +39,6 @@ type ActionResult = {
   intent?: string;
   message?: string;
   error?: string;
-  confirmationUrl?: string;
 };
 
 const MERCHANT_RESET_CONFIRM_PHRASE = 'DELETE ALL MERCHANT DATA';
@@ -120,16 +115,6 @@ const WELCOME_TEMPLATE_TOKENS = [
   },
 ] as const;
 
-function parseGuardrailDrafts(raw: string, fallback: MerchantGuardrail[]): MerchantGuardrail[] {
-  if (!raw.trim()) return fallback;
-  try {
-    const parsed = JSON.parse(raw) as MerchantGuardrail[];
-    return Array.isArray(parsed) ? parsed : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 function normalizeCoreFormState(
   state: CoreSettingsFormState,
   planType: 'STARTER' | 'GROWTH' | 'PRO'
@@ -183,7 +168,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     merchantSettingsResult,
     multiLangResult,
     guardrailsResult,
-    addonsResult,
     plan,
   ] = await Promise.all([
     settle<ShopifyMerchantOverview>(fetchMerchantOverviewFromRequest(request), {
@@ -219,21 +203,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       system_guardrails: [],
       custom_guardrails: [],
     }),
-    settle(fetchMerchantAddons(request), { addons: [] as MerchantAddon[] }),
     getPlanSnapshotByDomain(session.shop),
   ]);
 
   // Any of these failing used to silently pre-fill the form with blank
   // defaults, indistinguishable from a merchant who genuinely has nothing
   // configured yet. If they don't notice and hit Save, the write path has no
-  // separate safeguard and would push those blanks over real settings. Warn
-  // instead of pretending the load succeeded.
+  // separate safeguard and would push those blanks over real settings. The
+  // page warns and keeps Save and "Add guardrail" disabled until a reload works.
   const dataUnavailable = [
     overviewResult,
     merchantSettingsResult,
     multiLangResult,
     guardrailsResult,
-    addonsResult,
   ].some((result) => !result.ok);
 
   return {
@@ -242,7 +224,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     managedPricingUrl: getManagedPricingUrl(session.shop),
     multiLang: multiLangResult.value.settings,
     guardrails: guardrailsResult.value,
-    addons: addonsResult.value.addons || [],
     plan,
     dataUnavailable,
   };
@@ -285,7 +266,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
 
     if (intent === 'save-guardrails') {
-      const existing = parseGuardrailDrafts(String(formData.get('guardrails_json') || ''), []);
       const name = String(formData.get('guardrail_name') || '').trim();
       const value = String(formData.get('guardrail_value') || '').trim();
 
@@ -318,31 +298,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           String(formData.get('guardrail_suggested_response') || '').trim() || undefined,
       };
 
+      // The list is replaced as a whole, so read the stored rules here rather
+      // than trusting a copy posted by the page: a page that failed to load
+      // them posted an empty list and wiped every existing rule. If they can't
+      // be read, nothing is written.
+      const current = await fetchMerchantGuardrails(request);
+      const existing = Array.isArray(current?.custom_guardrails) ? current.custom_guardrails : null;
+      if (!existing) {
+        return {
+          ok: false,
+          intent,
+          error: "Couldn't load your current guardrails. Refresh and try again.",
+        } satisfies ActionResult;
+      }
       await updateMerchantGuardrails(request, [...existing, newGuardrail]);
       return { ok: true, intent, message: 'Custom guardrail added.' } satisfies ActionResult;
-    }
-
-    if (intent === 'toggle-addon') {
-      const addonKey = String(formData.get('addon_key') || '').trim();
-      const addonStatus = String(formData.get('addon_status') || '').trim();
-      if (!addonKey) {
-        return { ok: false, intent, error: 'Addon key is required.' } satisfies ActionResult;
-      }
-
-      if (addonStatus === 'active') {
-        await cancelMerchantAddon(request, addonKey);
-        return { ok: true, intent, message: 'Add-on cancelled.' } satisfies ActionResult;
-      }
-
-      const response = (await subscribeMerchantAddon(request, addonKey)) as {
-        confirmationUrl?: string;
-      };
-      return {
-        ok: true,
-        intent,
-        message: 'Approval link created.',
-        confirmationUrl: response.confirmationUrl,
-      } satisfies ActionResult;
     }
 
     if (intent === 'wipe-merchant-data') {
@@ -454,7 +424,6 @@ export default function SettingsPage() {
   const loaderStateJson = useMemo(() => JSON.stringify(loaderState), [loaderState]);
   const [savedCoreStateJson, setSavedCoreStateJson] = useState(loaderStateJson);
   const dirty = savedCoreStateJson !== JSON.stringify(formState);
-  const activeAddonCount = data.addons.filter((addon) => addon.status === 'active').length;
   const selectedServiceLanguages = parseLanguageList(formState.enabled_langs);
   const enabledLanguageCount = selectedServiceLanguages.length;
   const onStarter = data.plan.planType === 'STARTER';
@@ -477,7 +446,12 @@ export default function SettingsPage() {
         }
       : null;
 
+  // After a failed load the form holds blanks, not the store's settings, and
+  // saving would write them over the real ones.
+  const saveBlocked = data.dataUnavailable;
+
   const saveCoreSettings = () => {
+    if (saveBlocked) return;
     if (formRef.current) submit(formRef.current);
   };
 
@@ -489,16 +463,11 @@ export default function SettingsPage() {
   const showCoreError = !actionData?.ok && actionData?.intent === 'save-core' && actionData.error;
   const showGuardrailError =
     !actionData?.ok && actionData?.intent === 'save-guardrails' && actionData.error;
-  const showAddonSuccess =
-    actionData?.ok && actionData.intent === 'toggle-addon' && actionData.message;
-  const showAddonError =
-    !actionData?.ok && actionData?.intent === 'toggle-addon' && actionData.error;
   const showWipeError =
     !actionData?.ok && actionData?.intent === 'wipe-merchant-data' && actionData.error;
-  // Confirmations go to an admin toast; a Banner stays only where Shopify
-  // approval is still pending (confirmationUrl) or for errors.
+  // Confirmations go to an admin toast; a Banner stays only for errors.
   const toastMessage =
-    actionData?.ok && actionData.message && !actionData.confirmationUrl
+    actionData?.ok && actionData.message
       ? actionData.intent === 'save-core'
         ? 'Settings saved'
         : actionData.intent === 'save-guardrails'
@@ -570,7 +539,12 @@ export default function SettingsPage() {
           app: it is what merchants know from every other admin page, and it
           warns them before they navigate away with unsaved changes. */}
       <SaveBar id="settings-save-bar" open={dirty}>
-        <button variant="primary" onClick={saveCoreSettings} loading={busy ? '' : undefined}>
+        <button
+          variant="primary"
+          onClick={saveCoreSettings}
+          loading={busy ? '' : undefined}
+          disabled={saveBlocked}
+        >
           Save
         </button>
         <button onClick={discardCoreSettings} disabled={busy}>
@@ -584,8 +558,8 @@ export default function SettingsPage() {
         <s-banner tone="warning" heading="Couldn't reach Recete">
           <s-paragraph>
             Some fields below may be blank even if you&apos;ve already configured them, because we
-            couldn&apos;t load your current settings. Refresh before saving, or you risk overwriting
-            real settings with these blanks.
+            couldn&apos;t load your current settings. Saving is turned off until they load; refresh
+            the page to try again.
           </s-paragraph>
         </s-banner>
       ) : null}
@@ -608,28 +582,6 @@ export default function SettingsPage() {
         </s-banner>
       ) : null}
 
-      {showAddonSuccess && actionData?.confirmationUrl ? (
-        <s-banner tone="success" heading="Add-on updated">
-          <s-paragraph>{actionData?.message || 'Add-on status updated.'}</s-paragraph>
-          {actionData?.confirmationUrl ? (
-            <s-button
-              slot="secondary-actions"
-              variant="primary"
-              href={actionData.confirmationUrl}
-              target="_top"
-            >
-              Open approval in Shopify
-            </s-button>
-          ) : null}
-        </s-banner>
-      ) : null}
-
-      {showAddonError ? (
-        <s-banner tone="critical" heading="Could not update add-on">
-          <s-paragraph>{actionData?.error || 'Settings action failed.'}</s-paragraph>
-        </s-banner>
-      ) : null}
-
       {showWipeError ? (
         <s-banner tone="critical" heading="Could not delete store data">
           <s-paragraph>{actionData?.error}</s-paragraph>
@@ -637,29 +589,11 @@ export default function SettingsPage() {
       ) : null}
 
       {actionData?.error &&
-      !['save-core', 'save-guardrails', 'toggle-addon', 'wipe-merchant-data'].includes(
+      !['save-core', 'save-guardrails', 'wipe-merchant-data'].includes(
         actionData.intent || ''
       ) ? (
         <s-banner tone="critical">
           <s-paragraph>{actionData.error}</s-paragraph>
-        </s-banner>
-      ) : null}
-
-      {actionData?.message &&
-      actionData.confirmationUrl &&
-      !['save-core', 'save-guardrails', 'toggle-addon', 'wipe-merchant-data'].includes(
-        actionData.intent || ''
-      ) ? (
-        <s-banner tone="success">
-          <s-paragraph>{actionData.message}</s-paragraph>
-          <s-button
-            slot="secondary-actions"
-            variant="primary"
-            href={actionData.confirmationUrl}
-            target="_top"
-          >
-            Approve add-on in Shopify
-          </s-button>
         </s-banner>
       ) : null}
 
@@ -683,11 +617,6 @@ export default function SettingsPage() {
                 ? 'Custom rules added'
                 : 'No custom rules yet'
             }
-          />
-          <SettingsSummaryStat
-            label="Add-ons"
-            value={activeAddonCount}
-            hint={activeAddonCount > 0 ? 'Active features' : 'No active add-ons'}
           />
         </s-grid>
       </s-section>
@@ -927,11 +856,6 @@ export default function SettingsPage() {
       >
         <Form method="post">
           <input type="hidden" name="intent" value="save-guardrails" />
-          <input
-            type="hidden"
-            name="guardrails_json"
-            value={JSON.stringify(data.guardrails.custom_guardrails)}
-          />
           <s-stack gap="base">
             <s-banner tone="info">
               <s-paragraph>
@@ -1027,7 +951,7 @@ export default function SettingsPage() {
                 variant="primary"
                 icon="lock"
                 loading={busy}
-                disabled={guardrailDraftIncomplete}
+                disabled={guardrailDraftIncomplete || saveBlocked}
               >
                 Add guardrail
               </s-button>
@@ -1063,74 +987,6 @@ export default function SettingsPage() {
             </s-box>
           ))}
         </s-stack>
-      </SectionCard>
-
-      <SectionCard
-        title="Add-ons"
-        subtitle="Turn on only what you will use."
-        badge={
-          <StatusBadge status={activeAddonCount > 0 ? 'active' : 'pending'}>
-            {activeAddonCount > 0 ? `${activeAddonCount} active` : 'No add-ons active'}
-          </StatusBadge>
-        }
-      >
-        <s-banner tone="info">
-          <s-paragraph>
-            {onStarter
-              ? 'Growth unlocks AI Vision. Pro unlocks the advanced add-ons.'
-              : data.plan.planType === 'GROWTH'
-                ? 'Pro unlocks the advanced add-ons listed below.'
-                : 'Your current plan can use any compatible add-on below.'}
-          </s-paragraph>
-        </s-banner>
-        {data.plan.planType !== 'PRO' ? (
-          <s-stack direction="inline">
-            <s-button href={data.managedPricingUrl} target="_top">
-              View plan options
-            </s-button>
-          </s-stack>
-        ) : null}
-        {data.addons.length > 0 ? (
-          <s-stack gap="small">
-            {data.addons.map((addon) => (
-              <s-box key={addon.key} padding="base" border="base" borderRadius="base">
-                <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
-                  <s-stack gap="small-400">
-                    <s-stack direction="inline" gap="small-300" alignItems="center">
-                      <s-heading>{addon.name}</s-heading>
-                      <StatusBadge status={addon.status}>{addon.status}</StatusBadge>
-                    </s-stack>
-                    <s-paragraph color="subdued">{addon.description}</s-paragraph>
-                    <s-paragraph color="subdued">
-                      ${addon.priceMonthly}/month{' '}
-                      {addon.planAllowed ? 'for this plan' : 'after a plan upgrade'}
-                    </s-paragraph>
-                  </s-stack>
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="toggle-addon" />
-                    <input type="hidden" name="addon_key" value={addon.key} />
-                    <input type="hidden" name="addon_status" value={addon.status} />
-                    <s-button
-                      type="submit"
-                      variant={addon.status === 'active' ? 'secondary' : 'primary'}
-                      disabled={!addon.planAllowed && addon.status !== 'active'}
-                    >
-                      {addon.status === 'active'
-                        ? 'Disable add-on'
-                        : addon.planAllowed
-                          ? 'Enable add-on'
-                          : 'Upgrade required'}
-                    </s-button>
-                  </Form>
-                </s-grid>
-              </s-box>
-            ))}
-          </s-stack>
-        ) : (
-          <s-paragraph color="subdued">
-            No add-ons are configured for this merchant yet.
-          </s-paragraph>
-        )}
       </SectionCard>
 
       <SectionCard

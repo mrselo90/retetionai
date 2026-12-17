@@ -229,7 +229,10 @@ webhooks.post('/commerce/shopify', webhookRateLimitMiddleware, async (c) => {
         const chargeIdMatch = graphqlId.match(/\d+$/);
         const chargeId = chargeIdMatch ? chargeIdMatch[0] : graphqlId;
 
-        await handleShopifyBillingWebhook(integration.merchant_id, chargeId, status);
+        // The name tells add-on charges ("Add-on: ...") apart from the plan.
+        await handleShopifyBillingWebhook(integration.merchant_id, chargeId, status, {
+          subscriptionName: typeof appSubscription.name === 'string' ? appSubscription.name : null,
+        });
         return c.json({ message: 'App subscription updating processed successfully' }, 200);
       } catch (err) {
         logger.error({ err, shop }, 'Error processing Shopify app_subscription webhook');
