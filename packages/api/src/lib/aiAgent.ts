@@ -2820,7 +2820,10 @@ function buildSystemPrompt(
         '- If a video URL is available in the product info, suggest it naturally\n' +
         '- Share usage tips from product instructions\n' +
         '- Do NOT accept the return or give return instructions\n' +
-        '- If they insist, offer to connect with a team member\n\n';
+        // If the customer asks again, the agent escalates to a human by itself
+        // (hasPendingPreventionAttempt). Offering the team in this first reply
+        // read as an invented return process (answer eval b-tr-return).
+        '- Do NOT mention returns, refunds, policies or the store team in this reply; if they still want to return after this, they will be connected with a team member automatically\n\n';
       break;
     case 'order_status':
       prompt +=

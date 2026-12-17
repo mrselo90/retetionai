@@ -41,7 +41,7 @@ export function getPreferredSectionsForProfile(profile: CosmeticRagProfile): str
 export function getCosmeticRagPolicy(query: string): RetrievalPolicy {
   const q = query.toLocaleLowerCase('tr-TR');
 
-  if (hasAny(q, ['içerik', 'i̇çerik', 'ingredients', 'inci', 'összetev', 'hatóanyag', 'fragrance', 'parfüm', 'illatanyag'])) {
+  if (hasAny(q, ['içerik', 'i̇çerik', 'ingredients', 'inci', 'összetev', 'hatóanyag', 'fragrance', 'parfüm', 'illat', 'alkol', 'alcohol', 'alkohol', 'paraben'])) {
     return {
       profile: 'ingredients',
       topK: 4,
@@ -50,7 +50,11 @@ export function getCosmeticRagPolicy(query: string): RetrievalPolicy {
     };
   }
 
-  if (hasAny(q, ['nasıl kullan', 'nasil kullan', 'kullanım', 'kullanim', 'how to use', 'directions', 'használat', 'alkalmaz'])) {
+  if (hasAny(q, ['nasıl kullan', 'nasil kullan', 'kullanım', 'kullanim', 'how to use', 'directions', 'használat', 'alkalmaz',
+    // How often / reapply: checked before specs, so "SPF 50 kremi kaç kez
+    // yenilemek gerekir?" is a usage question, not a specs one.
+    'kaç kez', 'kac kez', 'sıklık', 'siklik', 'yenile', 'günde', 'gunde', 'how often', 'reapply', 'times a day',
+    'hányszor', 'milyen gyakran', 'naponta', 'újra'])) {
     return {
       profile: 'usage',
       topK: 5,

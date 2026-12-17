@@ -36,13 +36,17 @@ labels, product name on every chunk, no-floor fallback for a known product):
 
 | | baseline | current |
 |---|---|---|
-| evidence found | 84% (63/75) | 97% (73/75) |
-| product known | 100% | 98% |
-| no product context | 43% | 95% |
-| right product ranked first (no context) | 43% | 100% |
-| empty retrievals | 16% | 0% |
+| evidence found | 85% (64/75) | 100% (75/75) |
+| product known | 100% | 100% |
+| no product context | 48% | 100% |
+| right product ranked first (no context) | 48% | 100% |
+| empty retrievals | 15% | 0% |
 
-Still missed: `tr-none-spf-reapply`, `hu-cleanser-fragrance`. The eval DB now
+The last two misses were fixed by frequency/reapply terms in the usage policy
+and by topping a known product up to topK. Off-catalogue questions no longer
+pull product text: with no product context and no keyword match, dense matches
+under `NO_CONTEXT_MIN_SIMILARITY` (0.40) are dropped. The answer eval
+(`evals/answers`) is 46/46 fully correct after the same changes. The eval DB now
 creates Supabase's `anon`/`authenticated`/`service_role` roles, because
 migrations grant on them.
 

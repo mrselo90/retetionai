@@ -55,6 +55,13 @@ function maxSimilarity(results: RAGResult[]): number {
   return results.reduce((max, row) => Math.max(max, Number(row.similarity || 0)), 0);
 }
 
+/**
+ * With no product context, the best dense match must reach this to count as
+ * evidence (unless the keyword search also matched). Eval: real no-context
+ * questions score >= 0.5; an off-topic one peaked at 0.33.
+ */
+export const NO_CONTEXT_MIN_SIMILARITY = 0.4;
+
 export function rerankResults(options: {
   question: string;
   results: RAGResult[];
@@ -426,14 +433,14 @@ export async function queryKnowledgeBaseI18n(
 
   let rawRows = !error && Array.isArray(rows) ? rows as any[] : [];
 
-  // The product is known (order-scoped) but nothing cleared the similarity
-  // floor and no keyword matched: short questions like "Alkol içeriyor mu?" or
-  // "Nerede saklamalıyım?" embed far from the chunk that answers them, and the
-  // answer uses an inflection ("alkolsüz", "saklayın") the keyword search
-  // misses. The floor exists to keep unrelated products' text out; with the
-  // scope already narrowed to this product, its closest chunks are a better
-  // context than none. Only for scoped queries, and only topK rows.
-  if (!error && rawRows.length === 0 && lexicalResults.length === 0 && scopedProductIds && scopedProductIds.length > 0) {
+  // The product is known (order-scoped) but too little cleared the similarity
+  // floor: short questions like "Alkol içeriyor mu?" or "Illatmentes?" embed
+  // far from the chunk that answers them, and the answer uses an inflection
+  // ("alkolsüz", "Illatanyagmentes") the keyword search misses. The floor
+  // exists to keep unrelated products' text out; with the scope already
+  // narrowed to this product, its nearest chunks are better context than a
+  // half-empty result. Top up to topK, scoped queries only.
+  if (!error && rawRows.length + lexicalResults.length < topK && scopedProductIds && scopedProductIds.length > 0) {
     const { data: scopedRows, error: scopedError } = await backend.rpc('match_knowledge_chunks_i18n', {
       p_shop_id: merchantId,
       p_language_code: normalizedLanguage,
@@ -446,14 +453,38 @@ export async function queryKnowledgeBaseI18n(
       p_embedding_model: flags.embeddingModel,
     });
     if (!scopedError && Array.isArray(scopedRows) && scopedRows.length > 0) {
-      rawRows = scopedRows as any[];
-      logger.info({ merchantId, topK, chunkCount: rawRows.length }, 'rag_scoped_floor_fallback');
+      const have = new Set(rawRows.map((row) => String(row.id)));
+      const added = (scopedRows as any[]).filter((row) => !have.has(String(row.id)));
+      if (added.length > 0) {
+        rawRows = [...rawRows, ...added];
+        logger.info({ merchantId, topK, added: added.length }, 'rag_scoped_floor_topup');
+      }
     }
+  }
+
+  let droppedWeakMatches = false;
+  // No product context and no keyword match: weak dense matches here are
+  // usually an off-topic question brushing against product text ("Mikor
+  // érkezik a csomagom?" pulled four chunks at 0.33). Every real question in
+  // the retrieval eval that relies on dense alone scores >= 0.5, so below
+  // NO_CONTEXT_MIN_SIMILARITY the result is dropped rather than passed to the
+  // model as "evidence". Scoped queries are exempt (see the top-up above).
+  if (
+    rawRows.length > 0 &&
+    lexicalResults.length === 0 &&
+    (!scopedProductIds || scopedProductIds.length === 0) &&
+    Math.max(...rawRows.map((row) => Number(row.similarity || 0))) < NO_CONTEXT_MIN_SIMILARITY
+  ) {
+    logger.info({ merchantId, chunkCount: rawRows.length }, 'rag_no_context_weak_matches_dropped');
+    rawRows = [];
+    droppedWeakMatches = true;
   }
 
   // Only fall back to the legacy table when BOTH channels came up empty.
   if (rawRows.length === 0 && lexicalResults.length === 0) {
-    const legacyRaw = await queryLegacyKnowledgeBase({
+    // Not after dropping weak matches on purpose: the legacy table would only
+    // bring the same off-topic text back.
+    const legacyRaw = droppedWeakMatches ? [] : await queryLegacyKnowledgeBase({
       merchantId, queryEmbedding, productIds, topK: dbMatchCount, similarityThreshold,
     }, backend);
     if (legacyRaw.length > 0) {

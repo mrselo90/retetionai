@@ -192,3 +192,53 @@ describe('UnifiedRetrievalService', () => {
     expect(calledFns).not.toContain('match_knowledge_chunks');
   });
 });
+
+describe('UnifiedRetrievalService evidence rules', () => {
+  const productsFrom = () => ({
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    in: vi.fn(async () => ({ data: [{ id: 'p1', name: 'Prod 1', url: '' }], error: null })),
+  });
+  const row = (id: string, similarity: number) => ({
+    id, product_id: 'p1', language_code: 'hu', chunk_text: `chunk ${id}`, chunk_index: 0,
+    chunk_type: 'general', section_type: 'general', similarity,
+  });
+  const makeService = () => new UnifiedRetrievalService(
+    { getOrCreate: vi.fn(async () => ({ default_source_lang: 'hu', enabled_langs: ['hu'] })) } as any,
+    { translateText: vi.fn(async (t: string) => t) } as any,
+  );
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('drops weak dense matches when there is no product context and no keyword match', async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === 'match_knowledge_chunks_i18n') return { data: [row('a', 0.33), row('b', 0.31)], error: null };
+      return { data: [], error: null };
+    });
+    (getSupabaseServiceClient as any).mockReturnValue({ rpc, from: vi.fn(productsFrom) });
+
+    const result = await makeService().retrieve({ merchantId: 'm1', question: 'Mikor érkezik a csomagom?', userLang: 'hu' });
+
+    expect(result.results).toHaveLength(0);
+    // The legacy table is not asked to bring the same text back.
+    expect(rpc.mock.calls.map(([fn]) => fn)).not.toContain('match_knowledge_chunks');
+  });
+
+  it('tops a known product up to topK with its nearest chunks below the floor', async () => {
+    const rpc = vi.fn(async (fn: string, args: any) => {
+      if (fn === 'match_knowledge_chunks_i18n') {
+        return args.p_match_threshold === 0
+          ? { data: [row('a', 0.31), row('b', 0.22), row('c', 0.18)], error: null }
+          : { data: [row('a', 0.31)], error: null };
+      }
+      return { data: [], error: null };
+    });
+    (getSupabaseServiceClient as any).mockReturnValue({ rpc, from: vi.fn(productsFrom) });
+
+    const result = await makeService().retrieve({
+      merchantId: 'm1', question: 'Illatmentes?', userLang: 'hu', productIds: ['p1'], topK: 3,
+    });
+
+    expect(result.results.map((r) => r.chunkId).sort()).toEqual(['a', 'b', 'c']);
+  });
+});
