@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,26 +37,45 @@ type manager struct {
 	mu        sync.Mutex
 	container *sqlstore.Container
 	sessions  map[string]*session
-	// Reconnect attempts since the last successful connect, per merchant.
+	// Reconnect attempts since the connection was last stable, per merchant.
 	attempts map[string]int
 	// Pending backoff timers, so a connect the merchant asked for pre-empts one.
 	timers map[string]*time.Timer
-	log    waLog.Logger
+	// Armed on Connected; resets the attempt counter only if the connection is
+	// still up stableAfter later. Resetting on every Connected let a line that
+	// drops seconds after each connect retry forever at the shortest backoff.
+	stable map[string]*time.Timer
+	// WhatsApp temporarily banned the line; no reconnects before this.
+	bannedUntil map[string]time.Time
+	// Set by Shutdown: no new connects or retries.
+	closing bool
+	log     waLog.Logger
 }
 
 const (
 	maxRetries   = 8
 	baseRetry    = 2 * time.Second
 	maxRetryWait = 60 * time.Second
+	stableAfter  = 5 * time.Minute
+	// How often lines that gave up ("unreachable") or were dropped are tried
+	// again. Giving up used to be final until a restart or the merchant
+	// pressing connect: a WhatsApp outage of an hour silenced the store for good.
+	recoverEvery = 10 * time.Minute
 )
+
+// tempBanPrefix marks last_error for a temporary ban, with its expiry, so the
+// recovery loop (and a restarted process) waits it out.
+const tempBanPrefix = "temporarily_banned until "
 
 func newManager(container *sqlstore.Container, log waLog.Logger) *manager {
 	return &manager{
-		container: container,
-		sessions:  map[string]*session{},
-		attempts:  map[string]int{},
-		timers:    map[string]*time.Timer{},
-		log:       log,
+		container:   container,
+		sessions:    map[string]*session{},
+		attempts:    map[string]int{},
+		timers:      map[string]*time.Timer{},
+		stable:      map[string]*time.Timer{},
+		bannedUntil: map[string]time.Time{},
+		log:         log,
 	}
 }
 
@@ -88,6 +108,30 @@ func (m *manager) cancelRetry(merchantID string) {
 	}
 }
 
+// cancelStable disarms the stable-connection timer. Callers hold m.mu.
+func (m *manager) cancelStable(merchantID string) {
+	if t := m.stable[merchantID]; t != nil {
+		t.Stop()
+		delete(m.stable, merchantID)
+	}
+}
+
+// armStable resets the attempt counter once the connection has stayed up for
+// stableAfter.
+func (m *manager) armStable(merchantID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cancelStable(merchantID)
+	m.stable[merchantID] = time.AfterFunc(stableAfter, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		delete(m.stable, merchantID)
+		if s := m.sessions[merchantID]; s != nil && s.client.IsConnected() {
+			delete(m.attempts, merchantID)
+		}
+	})
+}
+
 // Start brings a merchant's session up. Idempotent.
 //
 // `retry` marks an automatic reconnect: those must not reset the attempt counter,
@@ -100,6 +144,17 @@ func (m *manager) cancelRetry(merchantID string) {
 // 1-vCPU box. This shape is what fixed it.
 func (m *manager) Start(ctx context.Context, merchantID string, retry bool) error {
 	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return errors.New("shutting down")
+	}
+	if until, banned := m.bannedUntil[merchantID]; banned {
+		if time.Now().Before(until) {
+			m.mu.Unlock()
+			return fmt.Errorf("temporarily banned until %s", until.UTC().Format(time.RFC3339))
+		}
+		delete(m.bannedUntil, merchantID)
+	}
 	if !retry {
 		m.cancelRetry(merchantID)
 		delete(m.attempts, merchantID)
@@ -121,6 +176,11 @@ func (m *manager) Start(ctx context.Context, merchantID string, retry bool) erro
 	}
 
 	client := whatsmeow.NewClient(device, m.log)
+	// One reconnect loop, ours (scheduleRetry): it backs off, gives up, writes
+	// the status the dashboards show and tells Recete. whatsmeow's own
+	// auto-reconnect ran alongside it on every drop, so each Disconnected
+	// started two competing connects for the same device.
+	client.EnableAutoReconnect = false
 	sess := &session{client: client, merchantID: merchantID}
 
 	m.mu.Lock()
@@ -218,7 +278,7 @@ func (m *manager) pumpQR(merchantID string, ch <-chan whatsmeow.QRChannelItem) {
 // unlinked number means scheduled messages will fail). Best effort, parked on
 // failure like everything else.
 func reportConnection(merchantID, status string, lastError *string) {
-	go forward(Event{Type: "connection", MerchantID: merchantID, Status: status, LastError: lastError})
+	goForward(Event{Type: "connection", MerchantID: merchantID, Status: status, LastError: lastError})
 }
 
 func (m *manager) handleEvent(merchantID string, evt any) {
@@ -254,9 +314,7 @@ func (m *manager) handleEvent(merchantID string, evt any) {
 		m.stop(merchantID)
 
 	case *events.Connected:
-		m.mu.Lock()
-		delete(m.attempts, merchantID)
-		m.mu.Unlock()
+		m.armStable(merchantID)
 		s := m.get(merchantID)
 		var phone, jid *string
 		if s != nil && s.client.Store.ID != nil {
@@ -284,6 +342,36 @@ func (m *manager) handleEvent(merchantID string, evt any) {
 
 	case *events.Disconnected:
 		m.scheduleRetry(merchantID, errors.New("disconnected"))
+
+	case *events.TemporaryBan:
+		// WhatsApp suspended the line for a while (usually for sending like a
+		// bot). Reconnecting before it expires only extends it, and every
+		// automated message must stop: the line reads as disconnected, so
+		// sends answer 409 and scheduled messages wait (workers.ts).
+		until := time.Now().Add(v.Expire)
+		if v.Expire <= 0 {
+			until = time.Now().Add(time.Hour)
+		}
+		reason := tempBanPrefix + until.UTC().Format(time.RFC3339)
+		slog.Error("temporarily banned by WhatsApp", "merchant", merchantID, "code", v.Code.String(), "expire", v.Expire)
+		m.mu.Lock()
+		m.bannedUntil[merchantID] = until
+		m.mu.Unlock()
+		m.stop(merchantID)
+		setStatus(ctx, merchantID, connPatch{
+			Status:    strp("disconnected"),
+			QR:        ptrptr(nil),
+			LastError: ptrptr(&reason),
+		})
+		reportConnection(merchantID, "disconnected", strp("temporarily_banned"))
+
+	case *events.ConnectFailure:
+		// A refusal whatsmeow does not retry on its own. Back off like any drop
+		// (bounded, then the recovery loop), and say why.
+		reason := fmt.Sprintf("connect_failure_%d", int(v.Reason))
+		slog.Warn("connect failure", "merchant", merchantID, "reason", v.Reason.String(), "message", v.Message)
+		reportConnection(merchantID, "disconnected", &reason)
+		m.scheduleRetry(merchantID, errors.New(reason))
 
 	case *events.StreamReplaced:
 		// Another client took the session. Retrying would fight it forever.
@@ -326,7 +414,7 @@ func (m *manager) handleEvent(merchantID string, evt any) {
 		for _, id := range v.MessageIDs {
 			ids = append(ids, string(id))
 		}
-		go forward(Event{Type: "receipt", MerchantID: merchantID, MessageIDs: ids, Status: status})
+		goForward(Event{Type: "receipt", MerchantID: merchantID, MessageIDs: ids, Status: status})
 	}
 }
 
@@ -387,16 +475,21 @@ func (m *manager) handleMessage(merchantID string, v *events.Message) {
 		// the mistake that filled Suyla's panel with numbers belonging to nobody.
 		return
 	}
-	go forward(ev)
+	goForward(ev)
 }
 
 // scheduleRetry backs off instead of hammering, and gives up rather than looping.
 func (m *manager) scheduleRetry(merchantID string, cause error) {
 	ctx := context.Background()
 	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return
+	}
 	n := m.attempts[merchantID] + 1
 	m.attempts[merchantID] = n
 	m.cancelRetry(merchantID)
+	m.cancelStable(merchantID)
 
 	if n > maxRetries {
 		delete(m.attempts, merchantID)
@@ -434,6 +527,7 @@ func (m *manager) stop(merchantID string) {
 	s := m.sessions[merchantID]
 	delete(m.sessions, merchantID)
 	m.cancelRetry(merchantID)
+	m.cancelStable(merchantID)
 	m.mu.Unlock()
 	if s == nil {
 		return
@@ -484,6 +578,92 @@ func (m *manager) Logout(ctx context.Context, merchantID string) {
 	setStatus(ctx, merchantID, connPatch{Status: strp("disconnected")})
 }
 
+// banExpiry reads a temporary ban's expiry back from last_error.
+func banExpiry(lastError *string) (time.Time, bool) {
+	if lastError == nil || !strings.HasPrefix(*lastError, tempBanPrefix) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimPrefix(*lastError, tempBanPrefix))
+	return t, err == nil
+}
+
+// RecoverLoop retries, every recoverEvery, the paired lines that are not up:
+// those that gave up after maxRetries, and those dropped for a reason that
+// may have passed. Not lines the merchant unlinked (logged_out, no device),
+// another client took over (stream_replaced), that need a new build
+// (client_outdated), or that are still serving a temporary ban.
+func (m *manager) RecoverLoop(ctx context.Context) {
+	t := time.NewTicker(recoverEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			m.recoverOnce(ctx)
+		}
+	}
+}
+
+func (m *manager) recoverOnce(ctx context.Context) {
+	merchants, err := merchantsWithDevice(ctx)
+	if err != nil {
+		slog.Error("recover: list devices", "err", err)
+		return
+	}
+	for _, merchantID := range merchants {
+		if ctx.Err() != nil {
+			return
+		}
+		m.mu.Lock()
+		_, retrying := m.timers[merchantID]
+		closing := m.closing
+		m.mu.Unlock()
+		if closing {
+			return
+		}
+		if retrying || m.isConnected(merchantID) {
+			continue
+		}
+		row, err := getConnection(ctx, merchantID)
+		if err != nil || row == nil || row.WMJid == nil || row.Status == "logged_out" {
+			continue
+		}
+		if row.LastError != nil && (*row.LastError == "stream_replaced" || *row.LastError == "client_outdated") {
+			continue
+		}
+		if until, banned := banExpiry(row.LastError); banned && time.Now().Before(until) {
+			continue
+		}
+		if err := m.Start(ctx, merchantID, false); err != nil {
+			slog.Warn("recover: restart failed", "merchant", merchantID, "err", err)
+			continue
+		}
+		slog.Info("recover: restarting line", "merchant", merchantID, "was", row.Status)
+	}
+}
+
+// Shutdown disconnects every line without touching stored credentials or the
+// status rows, so the next process restores them. No retries after this.
+func (m *manager) Shutdown() {
+	m.mu.Lock()
+	m.closing = true
+	ids := make([]string, 0, len(m.sessions))
+	for id := range m.sessions {
+		ids = append(ids, id)
+	}
+	for id := range m.timers {
+		m.cancelRetry(id)
+	}
+	for id := range m.stable {
+		m.cancelStable(id)
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.stop(id)
+	}
+}
+
 // Restore brings paired sessions back after a restart.
 func (m *manager) Restore(ctx context.Context) {
 	merchants, err := merchantsWithDevice(ctx)
@@ -504,6 +684,13 @@ func (m *manager) Restore(ctx context.Context) {
 		if parseErr != nil || devErr != nil || device == nil {
 			slog.Warn("restore: device keys gone, clearing the link", "merchant", merchantID)
 			m.wipe(ctx, merchantID, nil)
+			continue
+		}
+		if until, banned := banExpiry(row.LastError); banned && time.Now().Before(until) {
+			m.mu.Lock()
+			m.bannedUntil[merchantID] = until
+			m.mu.Unlock()
+			slog.Info("restore: still temporarily banned, waiting", "merchant", merchantID, "until", until)
 			continue
 		}
 		if err := m.Start(ctx, merchantID, false); err != nil {

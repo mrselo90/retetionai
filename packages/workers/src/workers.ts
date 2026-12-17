@@ -16,6 +16,8 @@ import {
   type MessageLanguage,
   logger,
   withFirstContactAiDisclosure,
+  decideAutomatedSend,
+  sendWindowStartAtOrAfter,
 } from '@recete/shared';
 import { trackWorkerJob } from './lib/nrEvents.js';
 import {
@@ -76,7 +78,7 @@ function buildInlineProductNames(productNames: string[]): string {
   return `${productNames.slice(0, -1).join(', ')}, and ${productNames[productNames.length - 1]}`;
 }
 
-function getInternalApiBaseUrl(): string {
+export function getInternalApiBaseUrl(): string {
   const configured =
     process.env.INTERNAL_API_URL?.trim() ||
     process.env.API_INTERNAL_URL?.trim() ||
@@ -259,6 +261,39 @@ function buildSendFailureError(sendResult: {
   );
 }
 
+type ServiceClient = ReturnType<typeof getSupabaseServiceClient>;
+
+/**
+ * Record why a scheduled message did not go out (migration 054). Without this
+ * a skipped task stayed 'pending' forever, which also blocked rescheduling.
+ * Only a still-pending row changes: a cancelled one keeps its status.
+ */
+async function markTaskSkipped(
+  serviceClient: ServiceClient,
+  task: { userId: string; orderId?: string; type: string },
+  reason: string
+): Promise<void> {
+  const query = serviceClient
+    .from('scheduled_tasks')
+    .update({ status: 'skipped', status_reason: reason })
+    .eq('user_id', task.userId)
+    .eq('task_type', task.type)
+    .eq('status', 'pending');
+  if (task.orderId) query.eq('order_id', task.orderId);
+  const { error } = await query;
+  if (error) {
+    logger.warn({ error, ...task, reason }, '[Scheduled Message] Could not mark task skipped');
+  }
+}
+
+/** While the store's line is down, look again this often (no attempt spent). */
+const NOT_CONNECTED_RETRY_MS = 15 * 60_000;
+
+/** Spread deferred sends over the first minutes of the window, not one burst. */
+function jitterMs(maxMinutes: number): number {
+  return Math.floor(Math.random() * maxMinutes * 60_000);
+}
+
 const defaultWorkerOptions: WorkerOptions = {
   connection,
   concurrency: 5, // Process 5 jobs concurrently
@@ -310,6 +345,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
           { merchantId, jobId: job.id },
           '[Scheduled Message] Skipping inactive Shopify integration'
         );
+        await markTaskSkipped(serviceClient, { userId, orderId, type }, 'inactive_integration');
         return { skipped: true, reason: 'inactive_integration' };
       }
 
@@ -320,6 +356,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
           { merchantId, jobId: job.id, status: merchant?.subscription_status ?? null },
           '[Scheduled Message] Skipping inactive subscription'
         );
+        await markTaskSkipped(serviceClient, { userId, orderId, type }, 'inactive_subscription');
         return { skipped: true, reason: 'inactive_subscription' };
       }
 
@@ -349,6 +386,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
           },
           '[Scheduled Message] Skipping: customer has not opted in'
         );
+        await markTaskSkipped(serviceClient, { userId, orderId, type }, 'no_consent');
         return { skipped: true, reason: 'no_consent' };
       }
 
@@ -369,20 +407,60 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         if (orderError || taskError) {
           throw new Error(`Could not check the order before sending: ${(orderError || taskError)!.message}`);
         }
+        // Already sent (or settled) by an earlier job for this task: a
+        // re-added job must never send it again.
+        const taskStatus = (task as { status?: string } | null)?.status;
+        if (taskStatus === 'completed' || taskStatus === 'skipped') {
+          logger.info({ merchantId, orderId, jobId: job.id, type, taskStatus }, '[Scheduled Message] Already settled; skipping');
+          return { skipped: true, reason: `task_${taskStatus}` };
+        }
         const skipReason = orderMessageSkipReason(
           (order as { status?: string } | null)?.status,
           (task as { status?: string } | null)?.status
         );
         if (skipReason) {
           logger.info({ merchantId, orderId, jobId: job.id, type, skipReason }, '[Scheduled Message] Skipping');
+          await markTaskSkipped(serviceClient, { userId, orderId, type }, skipReason);
           return { skipped: true, reason: skipReason };
         }
       }
 
-      // Get WhatsApp credentials (merchant's own or corporate per setting)
+      // Quiet hours and staleness (@recete/shared sendWindow.ts). These are
+      // automated, business-initiated messages: never at night, and not days
+      // late in a burst after an outage or a backdated delivery.
+      const sendDecision = decideAutomatedSend({
+        scheduledFor: new Date(scheduledFor),
+        queuedAt: new Date(job.data.originallyQueuedAt ?? job.timestamp),
+      });
+      if (sendDecision.action === 'skip') {
+        logger.info(
+          { merchantId, orderId, jobId: job.id, type, scheduledFor, reason: sendDecision.reason },
+          '[Scheduled Message] Skipping: too late to send'
+        );
+        await markTaskSkipped(serviceClient, { userId, orderId, type }, sendDecision.reason);
+        return { skipped: true, reason: sendDecision.reason };
+      }
+      if (sendDecision.action === 'defer' && token) {
+        await job.moveToDelayed(sendDecision.until.getTime() + jitterMs(30), token);
+        logger.info(
+          { jobId: job.id, merchantId, type, until: sendDecision.until.toISOString() },
+          '[Scheduled Message] Outside the send window; deferred'
+        );
+        throw new DelayedError();
+      }
+
+      // The store's linked line (null while it is not connected).
       const credentials = await getEffectiveWhatsAppCredentials(merchantId);
 
       if (!credentials) {
+        // Usually a reconnect, a restart or a temporary ban: look again in a
+        // while without spending one of the job's attempts. The stale cutoff
+        // above ends this if the line stays down.
+        if (token) {
+          await job.moveToDelayed(Date.now() + NOT_CONNECTED_RETRY_MS + jitterMs(2), token);
+          logger.info({ jobId: job.id, merchantId, type }, '[Scheduled Message] WhatsApp line not connected; deferred');
+          throw new DelayedError();
+        }
         throw new Error('WhatsApp credentials not configured');
       }
 
@@ -430,6 +508,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
               { merchantId, jobId: job.id, productIds, instructionCount: instructions.length },
               '[Scheduled Message] Skipping: not all products have knowledge defined (message_send_mode=all_products_required)'
             );
+            await markTaskSkipped(serviceClient, { userId, orderId, type }, 'product_knowledge_required');
             return { skipped: true, reason: 'product_knowledge_required' };
           }
 
@@ -555,12 +634,20 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         // Retrying in seconds would burn the job's attempts and fail it; wait
         // for the allowance to reset instead, without spending an attempt.
         if (sendResult.rateLimited && sendResult.retryAfterMs && token) {
-          const jitterMs = Math.floor(Math.random() * 30 * 60_000);
-          await job.moveToDelayed(Date.now() + sendResult.retryAfterMs + jitterMs, token);
+          // The worker already points at the next window opening after the
+          // reset; clamp again in case an older worker answered.
+          const resumeAt = sendWindowStartAtOrAfter(new Date(Date.now() + sendResult.retryAfterMs));
+          await job.moveToDelayed(resumeAt.getTime() + jitterMs(30), token);
           logger.info(
-            { jobId: job.id, merchantId, retryAfterMs: sendResult.retryAfterMs },
+            { jobId: job.id, merchantId, retryAfterMs: sendResult.retryAfterMs, resumeAt: resumeAt.toISOString() },
             '[Scheduled Message] Daily WhatsApp cap reached; deferred'
           );
+          throw new DelayedError();
+        }
+        // The line dropped between the credentials check and the send (409).
+        if (sendResult.notConnected && token) {
+          await job.moveToDelayed(Date.now() + NOT_CONNECTED_RETRY_MS + jitterMs(2), token);
+          logger.info({ jobId: job.id, merchantId, type }, '[Scheduled Message] WhatsApp line not connected; deferred');
           throw new DelayedError();
         }
         if (sendResult.retryable) {
@@ -990,6 +1077,8 @@ export const analyticsWorker = new Worker<AnalyticsJobData>(
   }
 );
 
+const INBOUND_PROCESS_TIMEOUT_MS = 180_000;
+
 /**
  * WhatsApp inbound worker
  * Dequeues inbound events and asks API to process them with full AI/RAG stack.
@@ -1015,7 +1104,10 @@ export const whatsappInboundWorker = new Worker<WhatsAppInboundJobData>(
           'X-Internal-Merchant-Id': merchantId,
         },
         body: '{}',
-        signal: AbortSignal.timeout(30_000),
+        // Longer than the API's worst case: an LLM answer plus a humanized
+        // send (up to 120s in @recete/shared whatsappWorker.ts). Timing out
+        // first used to fail the job while the reply was still going out.
+        signal: AbortSignal.timeout(INBOUND_PROCESS_TIMEOUT_MS),
       }
     );
 

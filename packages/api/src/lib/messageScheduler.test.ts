@@ -13,7 +13,13 @@ import { decryptPhone } from './encryption.js';
 // Mock dependencies
 vi.mock('@recete/shared', () => ({
     getSupabaseServiceClient: vi.fn(),
+    // The send window is tested in @recete/shared (sendWindow.test.ts).
+    automatedSendTime: (d: Date) => d,
+    MAX_SEND_BACKDATE_MS: 24 * 60 * 60 * 1000,
+    STALE_SEND_CUTOFF_MS: 3 * 24 * 60 * 60 * 1000,
 }));
+
+const DAY = 24 * 60 * 60 * 1000;
 
 vi.mock('../queues.js', () => ({
     scheduleMessage: vi.fn(),
@@ -50,7 +56,7 @@ describe('Message Scheduler Module', () => {
             userId: 'user-123',
             merchantId: 'merchant-123',
             messageType: 'welcome',
-            scheduledFor: new Date('2026-03-01T10:00:00Z'),
+            scheduledFor: new Date(Date.now() + 3 * DAY),
             orderId: 'order-123',
             messageTemplate: 'Hello!',
         };
@@ -121,12 +127,41 @@ describe('Message Scheduler Module', () => {
 
             await expect(scheduleUserMessage(mockOptions)).rejects.toThrow('Failed to create scheduled task');
         });
+
+        it('records a check-in more than a day in the past as skipped and queues nothing', async () => {
+            mockSupabase.single
+                .mockResolvedValueOnce({ data: { id: 'user-123', phone: 'encrypted_1234567890' }, error: null })
+                .mockResolvedValueOnce({ data: { id: 'task-skipped' }, error: null });
+
+            const result = await scheduleUserMessage({
+                ...mockOptions,
+                messageType: 'checkin_t3',
+                scheduledFor: new Date(Date.now() - 2 * DAY),
+            });
+
+            expect(result).toEqual({ taskId: 'task-skipped', jobId: 'skipped_backdated' });
+            expect(mockSupabase.insert).toHaveBeenCalledWith(
+                expect.objectContaining({ status: 'skipped', status_reason: 'backdated' })
+            );
+            expect(scheduleMessage).not.toHaveBeenCalled();
+        });
+
+        it('marks the task failed (enqueue_failed) when the queue is unavailable', async () => {
+            mockSupabase.single
+                .mockResolvedValueOnce({ data: { id: 'user-123', phone: 'encrypted_1234567890' }, error: null })
+                .mockResolvedValueOnce({ data: { id: 'task-123' }, error: null });
+            vi.mocked(scheduleMessage).mockRejectedValueOnce(new Error('Queue unavailable'));
+
+            await expect(scheduleUserMessage(mockOptions)).rejects.toThrow('Queue unavailable');
+            expect(mockSupabase.update).toHaveBeenCalledWith({ status: 'failed', status_reason: 'enqueue_failed' });
+            expect(mockSupabase.eq).toHaveBeenCalledWith('id', 'task-123');
+        });
     });
 
     describe('scheduleOrderMessages', () => {
         const mockOrderId = 'order-123';
         const mockMerchantId = 'merchant-123';
-        const mockDeliveryDate = new Date('2026-02-01T10:00:00Z');
+        const mockDeliveryDate = new Date(Date.now() - DAY);
 
         it('should schedule T+3 and T+14 messages', async () => {
             // Mock order lookup - using select chaining correctly

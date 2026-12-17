@@ -3,7 +3,7 @@
  * Processes normalized events and upserts to orders/users tables
  */
 
-import { getSupabaseServiceClient, logger } from '@recete/shared';
+import { automatedSendTime, getSupabaseServiceClient, logger } from '@recete/shared';
 import { decryptPhone, encryptPhone } from './encryption.js';
 import type { NormalizedEvent } from './events.js';
 import { generateIdempotencyKey, normalizePhone } from './events.js';
@@ -67,9 +67,13 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
 
   // Step 1: Upsert user (by merchant_id + phone)
   let userId: string;
+  // E.164, the form every message to this customer is sent to. Shopify's raw
+  // value ("0532 123 45 67") is not a WhatsApp address.
+  let customerPhone: string;
 
   if (event.customer?.phone) {
     const { normalizedPhone, phoneLookupHash } = normalizeAndHashPhone(event.customer.phone);
+    customerPhone = normalizedPhone;
     // Encrypt phone
     const encryptedPhone = encryptPhone(normalizedPhone);
     let existingUser: { id: string; phoneLookupHash?: string | null } | null = null;
@@ -137,7 +141,10 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
         await serviceClient.from('users').update(updatePayload).eq('id', userId);
       }
     } else {
-      // Create new user
+      // Create new user. Two events for the same new customer can get here
+      // at once (order created + paid webhooks); the unique index on
+      // (merchant_id, phone_lookup_hash) (migration 053) lets one insert win
+      // and the other picks up its row instead of creating a duplicate.
       const { data: newUser, error: userError } = await serviceClient
         .from('users')
         .insert({
@@ -154,10 +161,24 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
         .single();
 
       if (userError) {
-        throw new Error(`Failed to create user: ${userError.message}`);
+        if (userError.code !== '23505') {
+          throw new Error(`Failed to create user: ${userError.message}`);
+        }
+        const { data: winner, error: reselectError } = await serviceClient
+          .from('users')
+          .select('id')
+          .eq('merchant_id', event.merchant_id)
+          .eq('phone_lookup_hash', phoneLookupHash)
+          .maybeSingle();
+        if (reselectError || !winner) {
+          throw new Error(
+            `Failed to create user: ${reselectError?.message ?? 'duplicate without a row to reuse'}`
+          );
+        }
+        userId = winner.id;
+      } else {
+        userId = newUser.id;
       }
-
-      userId = newUser.id;
     }
   } else {
     // No phone provided - cannot create user
@@ -282,16 +303,17 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
       const productNames = (event.items ?? [])
         .map((i) => (typeof i.name === 'string' ? i.name.trim() : ''))
         .filter(Boolean);
-      if (event.customer?.phone && productIds.length >= 0) {
+      {
         try {
+          // Automated, so it waits for the daytime send window.
           await scheduleMessage(
             {
               type: 'welcome',
               userId,
               orderId,
               merchantId: event.merchant_id,
-              to: event.customer.phone,
-              scheduledFor: new Date().toISOString(),
+              to: customerPhone,
+              scheduledFor: automatedSendTime(new Date()).toISOString(),
               productIds: productIds.length > 0 ? productIds : undefined,
               productNames: productNames.length > 0 ? productNames : undefined,
             },
@@ -304,13 +326,13 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
       }
 
       // Delivery template (disabled until a WhatsApp provider is connected)
-      if (event.customer?.phone) {
+      {
         try {
           await sendDeliveryTemplate({
             merchantId: event.merchant_id,
             userId,
             orderId,
-            customerPhone: event.customer.phone,
+            customerPhone,
             customerFirstName: event.customer.name?.split(' ')[0] || '',
             locale: event.customer_locale,
             items: event.items ?? [],
@@ -331,6 +353,53 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
   void invalidateMerchantOverviewCache(event.merchant_id);
 
   return { userId, orderId, created };
+}
+
+/** A claim older than this is treated as abandoned by a crashed process. */
+export const EXTERNAL_EVENT_CLAIM_TTL_MS = 10 * 60 * 1000;
+
+type ServiceClient = ReturnType<typeof getSupabaseServiceClient>;
+
+/**
+ * Atomically claim an external event for processing (migration 053). Only
+ * one caller wins: the update matches only while the event is unprocessed and
+ * unclaimed, or its claim has expired. The queue job and the batch processor
+ * used to be able to apply the same event at the same time.
+ */
+export async function claimExternalEvent(
+  client: ServiceClient,
+  eventId: string,
+  merchantId: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  const expired = new Date(now.getTime() - EXTERNAL_EVENT_CLAIM_TTL_MS).toISOString();
+  const { data, error } = await client
+    .from('external_events')
+    .update({ processing_started_at: now.toISOString() })
+    .eq('id', eventId)
+    .eq('merchant_id', merchantId)
+    .is('processed_at', null)
+    .or(`processing_started_at.is.null,processing_started_at.lt."${expired}"`)
+    .select('id');
+  if (error) throw new Error(`Failed to claim event ${eventId}: ${error.message}`);
+  return Array.isArray(data) && data.length > 0;
+}
+
+/** Give a claim back after a failure, so the next retry can take it at once. */
+export async function releaseExternalEventClaim(
+  client: ServiceClient,
+  eventId: string,
+  merchantId: string
+): Promise<void> {
+  const { error } = await client
+    .from('external_events')
+    .update({ processing_started_at: null })
+    .eq('id', eventId)
+    .eq('merchant_id', merchantId)
+    .is('processed_at', null);
+  if (error) {
+    logger.warn({ error, eventId }, 'Failed to release external event claim');
+  }
 }
 
 /**
@@ -363,7 +432,12 @@ export async function processExternalEvents(limit: number = 100): Promise<{
   let errors = 0;
 
   for (const event of events) {
+    let claimed = false;
     try {
+      // The queue job may be processing it right now.
+      claimed = await claimExternalEvent(serviceClient, event.id, event.merchant_id);
+      if (!claimed) continue;
+
       const normalizedEvent = event.payload as NormalizedEvent;
       normalizedEvent.merchant_id = event.merchant_id;
       normalizedEvent.integration_id = event.integration_id;
@@ -380,6 +454,7 @@ export async function processExternalEvents(limit: number = 100): Promise<{
       processed++;
     } catch (error) {
       console.error(`Error processing event ${event.id}:`, error);
+      if (claimed) await releaseExternalEventClaim(serviceClient, event.id, event.merchant_id);
       errors++;
       // Continue processing other events
     }

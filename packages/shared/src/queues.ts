@@ -16,8 +16,6 @@ export const QUEUE_NAMES = {
   RFM_ANALYSIS: 'rfm-analysis',
   CHURN_PREDICTION: 'churn-prediction',
   PRODUCT_RECOMMENDATIONS: 'product-recommendations',
-  ABANDONED_CART: 'abandoned-cart',
-  FEEDBACK_REQUEST: 'feedback-request',
 } as const;
 
 /**
@@ -46,6 +44,11 @@ export interface ScheduledMessageJobData {
   productIds?: string[];
   /** T+0 welcome: product names captured from the source order event for template placeholders */
   productNames?: string[];
+  /**
+   * When the message was first scheduled, if this job was re-added later (the
+   * reconciler). Staleness is judged from this, not from the new job's time.
+   */
+  originallyQueuedAt?: string;
 }
 
 /**

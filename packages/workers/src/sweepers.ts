@@ -1,0 +1,191 @@
+/**
+ * Maintenance sweep, every 10 minutes.
+ *
+ * 1. Inbound WhatsApp messages stuck in 'received' / 'queued' / 'processing'
+ *    (the job was lost: Redis restarted, the enqueue after the insert failed,
+ *    a worker died mid-job) are queued again. A customer who wrote must get an
+ *    answer; reprocessing is idempotent (whatsappInboundProcessor.ts).
+ * 2. Scheduled check-ins whose queue job is missing are re-added through the
+ *    API (it alone can decrypt the phone), with the same stable job id.
+ *    Pending rows whose job already finished get the job's outcome.
+ */
+
+import { Queue, Worker, type Job } from 'bullmq';
+import {
+  getRedisClient,
+  getSupabaseServiceClient,
+  logger,
+  type WhatsAppInboundJobData,
+} from '@recete/shared';
+import { scheduledMessagesQueue, whatsappInboundQueue } from './queues.js';
+import { getInternalApiBaseUrl } from './workers.js';
+
+export const MAINTENANCE_QUEUE = 'maintenance';
+const SWEEP_EVERY_MS = 10 * 60_000;
+
+/** An inbound event untouched this long is considered stuck. */
+const INBOUND_STUCK_AFTER_MS = 10 * 60_000;
+/** Older than this, an answer is no longer useful. */
+const INBOUND_MAX_AGE_MS = 24 * 60 * 60_000;
+/** Reconcile scheduled tasks due within this horizon. */
+const TASK_HORIZON_MS = 7 * 24 * 60 * 60_000;
+
+const LIVE_STATES = new Set(['active', 'waiting', 'delayed', 'prioritized', 'waiting-children']);
+
+/** Must match addWhatsAppInboundJob in packages/api/src/queues.ts. */
+const INBOUND_JOB_OPTIONS = {
+  attempts: 4,
+  backoff: { type: 'exponential' as const, delay: 30_000 },
+  removeOnComplete: { age: 24 * 3600, count: 2000 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+};
+
+const connection = getRedisClient();
+export const maintenanceQueue = new Queue(MAINTENANCE_QUEUE, { connection });
+
+/** Is there a job for this id that will still run? */
+async function liveJob(queue: Queue, jobId: string): Promise<{ job: Job | undefined; live: boolean }> {
+  const job = await queue.getJob(jobId);
+  if (!job) return { job: undefined, live: false };
+  const state = await job.getState();
+  return { job, live: LIVE_STATES.has(state) };
+}
+
+export async function sweepStuckInbound(now: Date = new Date()): Promise<number> {
+  const supabase = getSupabaseServiceClient();
+  const stuckBefore = new Date(now.getTime() - INBOUND_STUCK_AFTER_MS).toISOString();
+  const notBefore = new Date(now.getTime() - INBOUND_MAX_AGE_MS).toISOString();
+  const { data, error } = await supabase
+    .from('whatsapp_inbound_events')
+    .select('id, merchant_id, status')
+    .in('status', ['received', 'queued', 'processing'])
+    .lt('updated_at', stuckBefore)
+    .gte('received_at', notBefore)
+    .order('received_at', { ascending: true })
+    .limit(200);
+  if (error) throw new Error(`Inbound sweep query failed: ${error.message}`);
+
+  let requeued = 0;
+  for (const row of (data ?? []) as Array<{ id: string; merchant_id: string; status: string }>) {
+    const { job, live } = await liveJob(whatsappInboundQueue, row.id);
+    if (live) continue;
+    // A finished job with the same id would make add() a no-op.
+    if (job) await job.remove().catch(() => undefined);
+    await whatsappInboundQueue.add(
+      `whatsapp-inbound-${row.id}`,
+      { inboundEventId: row.id, merchantId: row.merchant_id } satisfies WhatsAppInboundJobData,
+      { ...INBOUND_JOB_OPTIONS, jobId: row.id }
+    );
+    await supabase
+      .from('whatsapp_inbound_events')
+      .update({ status: 'queued', queued_at: now.toISOString(), updated_at: now.toISOString() })
+      .eq('id', row.id);
+    requeued++;
+    logger.warn({ inboundEventId: row.id, merchantId: row.merchant_id, was: row.status }, '[Sweeper] Re-queued stuck inbound message');
+  }
+  return requeued;
+}
+
+type TaskRow = {
+  id: string;
+  merchant_id: string;
+  user_id: string;
+  order_id: string;
+  task_type: string;
+  execute_at: string;
+  status: string;
+};
+
+async function requeueThroughApi(task: TaskRow): Promise<{ requeued?: boolean; reason?: string }> {
+  const secret = process.env.INTERNAL_SERVICE_SECRET?.trim();
+  if (!secret) throw new Error('INTERNAL_SERVICE_SECRET is required for the scheduled task reconciler');
+  const res = await fetch(`${getInternalApiBaseUrl()}/api/events/scheduled-tasks/${task.id}/requeue`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Internal-Secret': secret,
+      'X-Internal-Merchant-Id': task.merchant_id,
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`requeue API answered ${res.status}`);
+  return (await res.json().catch(() => ({}))) as { requeued?: boolean; reason?: string };
+}
+
+export async function reconcileScheduledTasks(now: Date = new Date()): Promise<{ requeued: number; settled: number }> {
+  const supabase = getSupabaseServiceClient();
+  const horizon = new Date(now.getTime() + TASK_HORIZON_MS).toISOString();
+  const { data, error } = await supabase
+    .from('scheduled_tasks')
+    .select('id, merchant_id, user_id, order_id, task_type, execute_at, status')
+    .not('order_id', 'is', null)
+    .or(`and(status.eq.pending,execute_at.lte."${horizon}"),and(status.eq.failed,status_reason.eq.enqueue_failed)`)
+    .order('execute_at', { ascending: true })
+    .limit(500);
+  if (error) throw new Error(`Scheduled task reconcile query failed: ${error.message}`);
+
+  let requeued = 0;
+  let settled = 0;
+  for (const task of (data ?? []) as TaskRow[]) {
+    try {
+      const jobId = `${task.task_type}-${task.order_id}`;
+      const { job, live } = await liveJob(scheduledMessagesQueue, jobId);
+      if (live) continue;
+
+      if (job && task.status === 'pending') {
+        // The job ran to the end but the row never heard (a skip before
+        // migration 054, or a failed status update). Record its outcome.
+        const state = await job.getState();
+        const result = (job.returnvalue ?? {}) as { success?: boolean; skipped?: boolean; reason?: string };
+        const patch =
+          state === 'failed'
+            ? { status: 'failed', status_reason: 'job_failed' }
+            : result.success
+              ? { status: 'completed' }
+              : { status: 'skipped', status_reason: result.reason ?? 'job_finished' };
+        await supabase.from('scheduled_tasks').update(patch).eq('id', task.id).eq('status', 'pending');
+        settled++;
+        continue;
+      }
+
+      const outcome = await requeueThroughApi(task);
+      if (outcome.requeued) {
+        requeued++;
+        logger.warn({ taskId: task.id, jobId, merchantId: task.merchant_id }, '[Sweeper] Re-added missing scheduled message job');
+      }
+    } catch (taskError) {
+      logger.error({ err: taskError, taskId: task.id }, '[Sweeper] Could not reconcile scheduled task');
+    }
+  }
+  return { requeued, settled };
+}
+
+export const maintenanceWorker = new Worker(
+  MAINTENANCE_QUEUE,
+  async () => {
+    const inbound = await sweepStuckInbound().catch((err) => {
+      logger.error({ err }, '[Sweeper] Inbound sweep failed');
+      return -1;
+    });
+    const tasks = await reconcileScheduledTasks().catch((err) => {
+      logger.error({ err }, '[Sweeper] Scheduled task reconcile failed');
+      return null;
+    });
+    return { inboundRequeued: inbound, tasks };
+  },
+  { connection, concurrency: 1 }
+);
+
+export async function scheduleMaintenance(): Promise<void> {
+  await maintenanceQueue.upsertJobScheduler(
+    'maintenance-sweep',
+    { every: SWEEP_EVERY_MS },
+    { name: 'sweep', data: {}, opts: { removeOnComplete: { count: 50 }, removeOnFail: { count: 50 } } }
+  );
+}
+
+export async function closeMaintenance(): Promise<void> {
+  await maintenanceWorker.close();
+  await maintenanceQueue.close();
+}

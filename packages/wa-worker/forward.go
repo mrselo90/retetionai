@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -73,6 +74,35 @@ func postEvent(ctx context.Context, payload []byte) error {
 		return fmt.Errorf("recete answered %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// forwards tracks event deliveries in flight, so a shutdown waits for them
+// instead of dropping a customer's message between WhatsApp and Recete.
+var forwards sync.WaitGroup
+
+// goForward delivers an event on its own goroutine (whatsmeow calls event
+// handlers synchronously; a slow Recete must not stall the connection).
+func goForward(ev Event) {
+	forwards.Add(1)
+	go func() {
+		defer forwards.Done()
+		forward(ev)
+	}()
+}
+
+// waitForwards waits for deliveries in flight, up to timeout.
+func waitForwards(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		forwards.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }
 
 // forward delivers an event now, or parks it to be retried.

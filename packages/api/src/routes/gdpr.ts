@@ -6,6 +6,7 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { getSupabaseServiceClient, logger } from '@recete/shared';
+import { applyConsentDecision, type ConsentStatus } from '../lib/whatsappConsent.js';
 import { exportMerchantData, exportUserData } from '../lib/dataExport.js';
 import { processShopifyGdprJob, type ShopifyGdprJobType } from '../lib/shopifyGdprJobs.js';
 import { permanentlyDeleteMerchantData, permanentlyDeleteUserData } from '../lib/dataDeletion.js';
@@ -439,22 +440,31 @@ gdpr.put(
         return c.json({ error: 'User not found or access denied' }, 404);
       }
 
-      // Update consent
-      const { error: updateError } = await supabase
-        .from('users')
-        // This route speaks granted/revoked; messaging reads opt_in/opt_out.
-        // Writing granted/revoked as-is blocked an opt-in and didn't count as
-        // an opt-out.
-        .update({
-          consent_status:
-            consent_status === 'granted' ? 'opt_in' : consent_status === 'revoked' ? 'opt_out' : 'pending',
-          consent_source: 'merchant_manual',
-          consent_updated_at: new Date().toISOString(),
-        })
-        .eq('id', userId);
+      // Through decideConsentUpdate(), like every other consent source: an
+      // opt-out always applies, but a merchant's opt-in cannot undo the
+      // customer's own opt-out (a STOP reply). Writing the column directly
+      // let a merchant re-subscribe someone who had asked to stop.
+      // This route speaks granted/revoked; messaging reads opt_in/opt_out.
+      const requested: ConsentStatus =
+        consent_status === 'granted' ? 'opt_in' : consent_status === 'revoked' ? 'opt_out' : 'pending';
+      const decision = await applyConsentDecision(supabase, userId, merchantId, {
+        status: requested,
+        source: 'merchant_manual',
+        updatedAt: new Date().toISOString(),
+      });
 
-      if (updateError) {
-        return c.json({ error: 'Failed to update consent' }, 500);
+      if (!decision.changed && decision.status !== requested) {
+        return c.json(
+          {
+            error:
+              requested === 'opt_in' && decision.status === 'opt_out'
+                ? 'The customer opted out themselves; only they can opt back in'
+                : 'Consent was not changed',
+            code: 'consent_not_changed',
+            consent_status: decision.status,
+          },
+          409
+        );
       }
 
       // FUTURE: Log consent change in audit log table for compliance tracking
