@@ -15,7 +15,6 @@ export const SCHEDULED_MESSAGE_TEMPLATES: Record<MessageLanguage, Record<string,
       'Merhaba! Siparişiniz için teşekkür ederiz. Satın aldığınız ürünler için kullanım bilgileri:\n\n',
     welcome_instructions_cta: '\n\nUygulama konusunda sorunuz var mı?',
     product: 'Ürün',
-    summary: 'Özet',
     welcome_multi: 'Merhaba! Siparişiniz için teşekkür ederiz. Ürünleriniz için kısa birer not:\n\n',
     welcome_multi_cta: '\n\nKullanımlarıyla ilgili her şeyi bana sorabilirsiniz, ayrıntıları hemen ileteyim.',
     more_products: '…ve {n} ürün daha',
@@ -30,7 +29,6 @@ export const SCHEDULED_MESSAGE_TEMPLATES: Record<MessageLanguage, Record<string,
       'Hello! Thank you for your order. Here are the usage instructions for your products:\n\n',
     welcome_instructions_cta: '\n\nDo you have any questions about usage?',
     product: 'Product',
-    summary: 'Summary',
     welcome_multi: 'Hello! Thank you for your order. A short note on each of your products:\n\n',
     welcome_multi_cta: '\n\nYou can ask me anything about using them, and I\'ll send you the details.',
     more_products: '…and {n} more',
@@ -45,7 +43,6 @@ export const SCHEDULED_MESSAGE_TEMPLATES: Record<MessageLanguage, Record<string,
       'Üdvözöljük! Köszönjük a rendelését. Íme a megvásárolt termékek használati útmutatója:\n\n',
     welcome_instructions_cta: '\n\nVan kérdése a használattal kapcsolatban?',
     product: 'Termék',
-    summary: 'Összefoglaló',
     welcome_multi: 'Üdvözöljük! Köszönjük a rendelését. Röviden a termékeiről:\n\n',
     welcome_multi_cta: '\n\nBármit kérdezhet a használatukról, és elküldöm a részleteket.',
     more_products: '…és még {n} termék',
@@ -60,7 +57,6 @@ export const SCHEDULED_MESSAGE_TEMPLATES: Record<MessageLanguage, Record<string,
       'Hallo! Vielen Dank für Ihre Bestellung. Hier sind die Anwendungshinweise für Ihre Produkte:\n\n',
     welcome_instructions_cta: '\n\nHaben Sie Fragen zur Anwendung?',
     product: 'Produkt',
-    summary: 'Zusammenfassung',
     welcome_multi: 'Hallo! Vielen Dank für Ihre Bestellung. Ein kurzer Hinweis zu jedem Ihrer Produkte:\n\n',
     welcome_multi_cta: '\n\nSie können mich alles zur Anwendung fragen, ich schicke Ihnen gern die Details.',
     more_products: '…und {n} weitere',
@@ -75,7 +71,6 @@ export const SCHEDULED_MESSAGE_TEMPLATES: Record<MessageLanguage, Record<string,
       'Γεια σας! Ευχαριστούμε για την παραγγελία σας. Ακολουθούν οι οδηγίες χρήσης για τα προϊόντα σας:\n\n',
     welcome_instructions_cta: '\n\nΈχετε κάποια ερώτηση για τη χρήση;',
     product: 'Προϊόν',
-    summary: 'Σύνοψη',
     welcome_multi: 'Γεια σας! Ευχαριστούμε για την παραγγελία σας. Μια σύντομη σημείωση για κάθε προϊόν:\n\n',
     welcome_multi_cta: '\n\nΜπορείτε να με ρωτήσετε ό,τι θέλετε για τη χρήση τους και θα σας στείλω λεπτομέρειες.',
     more_products: '…και {n} ακόμη',
@@ -121,9 +116,12 @@ export function buildBuiltInWelcome(language: MessageLanguage, instructions: Wel
   if (instructions.length === 0) return tpl.welcome;
   if (instructions.length === 1) {
     const [row] = instructions;
+    // The key summary says what the product is, so it goes right under the
+    // name, unlabelled; a trailing "Summary: ..." line read like a form field.
+    const summary = row.recipe_summary?.trim();
     return (
       tpl.welcome_with_instructions +
-      `**${row.product_name ?? tpl.product}**\n${row.usage_instructions}${row.recipe_summary ? `\n${tpl.summary}: ${row.recipe_summary}` : ''}` +
+      `**${row.product_name ?? tpl.product}**\n${summary ? `${summary}\n` : ''}${row.usage_instructions}` +
       tpl.welcome_instructions_cta
     );
   }
