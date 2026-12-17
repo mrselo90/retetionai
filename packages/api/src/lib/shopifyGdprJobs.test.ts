@@ -1,20 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
-  calls: [] as Array<{ table: string; op: string }>,
+  calls: [] as Array<{ table: string; op: string; filters: Array<[string, string, unknown]> }>,
   inserts: [] as Array<{ table: string; rows: unknown }>,
-  users: [{ id: 'u1' }, { id: 'u2' }],
+  users: [{ id: 'u1' }, { id: 'u2' }] as Array<Record<string, unknown>>,
   failDeleteOn: null as string | null,
 }));
 
 function chain(table: string) {
   let op = 'select';
+  const filters: Array<[string, string, unknown]> = [];
   const c: Record<string, unknown> = {};
-  for (const method of ['eq', 'in', 'contains', 'limit']) c[method] = () => c;
+  for (const method of ['eq', 'in', 'contains', 'is', 'limit']) {
+    c[method] = (column: string, value: unknown) => {
+      filters.push([method, column, value]);
+      return c;
+    };
+  }
   c.select = () => c;
   c.delete = () => {
     op = 'delete';
-    db.calls.push({ table, op });
+    db.calls.push({ table, op, filters });
     return c;
   };
   c.insert = (rows: unknown) => {
@@ -40,6 +46,7 @@ vi.mock('./phoneLookup.js', () => ({ normalizeAndHashPhone: vi.fn() }));
 vi.mock('./dataExport.js', () => ({ exportUserData: vi.fn(async (id: string) => ({ user: id })) }));
 
 import { processShopifyGdprJob } from './shopifyGdprJobs.js';
+import { encryptPhone } from './encryption.js';
 
 const payload = { shop_domain: 'shop.myshopify.com', customer: { id: 42, email: 'a@example.com' } };
 
@@ -48,6 +55,27 @@ describe('Shopify GDPR jobs', () => {
     db.calls = [];
     db.inserts = [];
     db.failDeleteOn = null;
+    db.users = [{ id: 'u1' }, { id: 'u2' }];
+  });
+
+  it("a redact deletes WhatsApp and order events by the matched users' own stored phone", async () => {
+    db.users = [{ id: 'u1', phone: encryptPhone('+905551112233') }];
+    await processShopifyGdprJob('j1', 'customers_redact', payload, 'm1');
+
+    const inbound = db.calls.find((call) => call.table === 'whatsapp_inbound_events');
+    expect(inbound?.filters).toContainEqual(['in', 'from_phone', expect.arrayContaining(['+905551112233', '905551112233'])]);
+    const outboundByPhone = db.calls.find(
+      (call) => call.table === 'whatsapp_outbound_events' && call.filters.some((f) => f[1] === 'to_phone')
+    );
+    expect(outboundByPhone).toBeDefined();
+    const eventsByPhone = db.calls.filter(
+      (call) =>
+        call.table === 'external_events' &&
+        call.filters.some(
+          (f) => f[0] === 'contains' && JSON.stringify(f[2]).includes('+905551112233')
+        )
+    );
+    expect(eventsByPhone.length).toBeGreaterThan(0);
   });
 
   it('a redact deletes the customer exports with the customer', async () => {

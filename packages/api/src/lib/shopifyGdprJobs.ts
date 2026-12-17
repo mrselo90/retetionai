@@ -3,6 +3,11 @@ import { permanentlyDeleteMerchantData } from './dataDeletion.js';
 import { findShopifyIntegration } from './shopifyIntegrationLookup.js';
 import { normalizeAndHashPhone } from './phoneLookup.js';
 import { exportUserData } from './dataExport.js';
+import {
+  collectCustomerIdentifiers,
+  eraseCustomerRecords,
+  mergeIdentifiers,
+} from './customerErasure.js';
 
 export type ShopifyGdprJobType = 'customers_data_request' | 'customers_redact' | 'shop_redact';
 
@@ -61,7 +66,7 @@ async function resolveUserIds(
       userFilters.push({ field: 'phone_lookup_hash', value: phoneLookup.phoneLookupHash });
     } catch (phoneError) {
       logger.warn(
-        { phoneError, merchantId, customerPhone },
+        { err: phoneError instanceof Error ? phoneError.message : 'invalid phone', merchantId },
         '[GDPR] Phone normalization failed while resolving user ids.'
       );
     }
@@ -130,11 +135,6 @@ async function processCustomersDataRequest(
   }
 }
 
-/** Throws when a redact step fails, so the job isn't marked done with data left. */
-function mustSucceed(step: string, result: { error: { message: string } | null }) {
-  if (result.error) throw new Error(`[GDPR] Redact step "${step}" failed: ${result.error.message}`);
-}
-
 async function processCustomersRedact(
   jobId: string,
   merchantId: string,
@@ -150,74 +150,22 @@ async function processCustomersRedact(
   const { userIds, normalizedPhone } = await resolveUserIds(merchantId, customer);
   if (userIds.length === 0) {
     logger.warn(
-      { jobId, shopDomain, customerId, customerEmail },
+      { jobId, shopDomain, customerId },
       '[GDPR] Customer redact request did not match any local users.'
     );
     return;
   }
 
-  if (normalizedPhone) {
-    mustSucceed(
-      'whatsapp_inbound_events',
-      await supabase
-        .from('whatsapp_inbound_events')
-        .delete()
-        .eq('merchant_id', merchantId)
-        .eq('from_phone', normalizedPhone)
-    );
-  }
+  // The payload's phone is not the only one: the matched users' own stored
+  // numbers (decrypted) key the WhatsApp inbox/outbox and order events too.
+  const stored = await collectCustomerIdentifiers(supabase, merchantId, userIds);
+  const identifiers = mergeIdentifiers(stored, {
+    phones: normalizedPhone ? [normalizedPhone] : [],
+    emails: customerEmail ? [customerEmail] : [],
+    customerIds: customerId ? [customerId] : [],
+  });
 
-  mustSucceed(
-    'whatsapp_outbound_events',
-    await supabase.from('whatsapp_outbound_events').delete().eq('merchant_id', merchantId).in('user_id', userIds)
-  );
-
-  mustSucceed(
-    'conversations',
-    await supabase.from('conversations').delete().eq('merchant_id', merchantId).in('user_id', userIds)
-  );
-
-  if (customerId) {
-    mustSucceed(
-      'external_events by customer id',
-      await supabase
-        .from('external_events')
-        .delete()
-        .eq('merchant_id', merchantId)
-        .contains('payload', { customer: { shopify_customer_id: customerId } })
-    );
-  }
-
-  if (customerEmail) {
-    mustSucceed(
-      'external_events by email',
-      await supabase
-        .from('external_events')
-        .delete()
-        .eq('merchant_id', merchantId)
-        .contains('payload', { customer: { email: customerEmail } })
-    );
-  }
-
-  if (normalizedPhone) {
-    mustSucceed(
-      'external_events by phone',
-      await supabase
-        .from('external_events')
-        .delete()
-        .eq('merchant_id', merchantId)
-        .contains('payload', { customer: { phone: normalizedPhone } })
-    );
-  }
-
-  // Exports hold a copy of the customer's data, and their user_id is only
-  // set to null when the user row goes (migration 028), so they would outlive it.
-  mustSucceed(
-    'gdpr_exports',
-    await supabase.from('gdpr_exports').delete().eq('merchant_id', merchantId).in('user_id', userIds)
-  );
-
-  mustSucceed('users', await supabase.from('users').delete().eq('merchant_id', merchantId).in('id', userIds));
+  await eraseCustomerRecords(supabase, merchantId, userIds, identifiers);
 }
 
 async function processShopRedact(merchantId: string) {

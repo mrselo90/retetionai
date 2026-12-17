@@ -89,7 +89,7 @@ export async function notifyMerchantOfEscalation(params: {
             credentials
         );
 
-        console.log(`[Escalation] ✅ Merchant ${merchantId} notified at ${notificationPhone}`);
+        console.log(`[Escalation] ✅ Merchant ${merchantId} notified`);
     } catch (error) {
         // Non-critical — escalation still proceeds even if notification fails
         console.error('[Escalation] Failed to notify merchant:', error);
