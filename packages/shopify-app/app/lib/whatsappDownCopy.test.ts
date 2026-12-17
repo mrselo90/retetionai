@@ -1,8 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-vi.mock('../shopify.server', () => ({ authenticate: {}, login: vi.fn() }));
-
-import { whatsappDownCopy } from './app';
+import { whatsappDownCopy } from './whatsappDownCopy';
 
 describe('whatsappDownCopy', () => {
   it('names a temporary ban', () => {
