@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('react-router', () => ({ useNavigate: vi.fn(), useFetcher: vi.fn() }));
 
 import { newestPreview } from './PreviewCard';
+import type { PreviewState } from '../platform.server';
 
 const state = (draftsUsed: number, questionsUsed: number, tag: string) =>
   ({
@@ -12,7 +13,7 @@ const state = (draftsUsed: number, questionsUsed: number, tag: string) =>
     drafts: [],
     welcome: null,
     testMessages: { sentToday: 0, perDay: 3 },
-  }) as any;
+  }) as unknown as PreviewState;
 
 describe('newestPreview', () => {
   it('picks the snapshot with the most usage', () => {
