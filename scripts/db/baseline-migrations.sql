@@ -2,12 +2,12 @@
 --
 -- Production was migrated by hand (psql -f per file) and has no
 -- public._migrations table, so supabase/run-migrations.sh cannot tell what is
--- already applied. This file creates the table and records 000..051 as applied
+-- already applied. This file creates the table and records 000..055 as applied
 -- WITHOUT running them.
 --
 -- Run it ONCE, and only after confirming every migration listed below is
 -- actually live in the target database (spot-check the newest ones, e.g. the
--- objects created by 046..051). Recording a migration that is not live means
+-- objects created by 046..055). Recording a migration that is not live means
 -- it will never be applied.
 --
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/db/baseline-migrations.sql
@@ -86,7 +86,12 @@ INSERT INTO public._migrations (filename) VALUES
   ('048_users_whatsapp_consent_source.sql'),
   ('049_rag_lexical_any_term_language_aware.sql'),
   ('050_restore_match_knowledge_chunks_i18n_embedding_model.sql'),
-  ('051_knowledge_chunks_i18n_hnsw.sql')
+  ('051_knowledge_chunks_i18n_hnsw.sql'),
+  -- Applied by hand on 2026-12-17, before this baseline existed.
+  ('052_lock_addons_and_usage_functions.sql'),
+  ('053_users_unique_phone_lookup.sql'),
+  ('054_deletion_foreign_keys.sql'),
+  ('055_scheduled_tasks_status_reason.sql')
 ON CONFLICT (filename) DO NOTHING;
 
 COMMIT;
