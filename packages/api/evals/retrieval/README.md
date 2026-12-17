@@ -30,6 +30,22 @@ with the answer eval in `evals/lib`.
 Add a case whenever a real question fails, and rerun before changing
 `DENSE_SIMILARITY_FLOOR`, the keyword search, the chunking or the rerank.
 
+Results after the 2026-12-17 pass (12 products including lookalike variants
+of the same line, 81 questions including follow-ups; migrations 050/051, section
+labels, product name on every chunk, no-floor fallback for a known product):
+
+| | baseline | current |
+|---|---|---|
+| evidence found | 84% (63/75) | 97% (73/75) |
+| product known | 100% | 98% |
+| no product context | 43% | 95% |
+| right product ranked first (no context) | 43% | 100% |
+| empty retrievals | 16% | 0% |
+
+Still missed: `tr-none-spf-reapply`, `hu-cleanser-fragrance`. The eval DB now
+creates Supabase's `anon`/`authenticated`/`service_role` roles, because
+migrations grant on them.
+
 Results when the floor and keyword search were fixed (migration 049):
 
 | | baseline | current |

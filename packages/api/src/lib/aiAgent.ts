@@ -3,6 +3,7 @@
  * Intent classification, RAG retrieval, and LLM generation
  */
 
+import { buildFollowUpRetrievalQuery } from './followUpRetrievalQuery.js';
 import type OpenAI from 'openai';
 import { getOpenAIClient } from './openaiClient.js';
 import { getConversationMemorySettings, getDefaultLlmModel } from './runtimeModelSettings.js';
@@ -452,6 +453,83 @@ async function fetchOrderProductsByIds(
     id: String(item.id),
     name: String(item.name || '').trim(),
   }));
+}
+
+/**
+ * A product from one of the customer's earlier orders, when the message names
+ * it exactly. Only an exact name match counts: switching the conversation to
+ * another order's product on a fuzzy match would be worse than asking.
+ */
+export function pickEarlierOrderProduct(input: {
+  message: string;
+  conversationHistory: ConversationMessage[];
+  earlierProducts: OrderProductMeta[];
+  lang: SupportedLanguage;
+}): OrderProductMeta | null {
+  if (input.earlierProducts.length === 0) return null;
+  const resolution = resolveMentionedOrderProduct({
+    message: input.message,
+    conversationHistory: input.conversationHistory,
+    orderProducts: input.earlierProducts,
+    lang: input.lang,
+  });
+  if (resolution.productId && resolution.reason === 'exact_name') {
+    return input.earlierProducts.find((product) => product.id === resolution.productId) ?? null;
+  }
+  return null;
+}
+
+/**
+ * Products of the customer's previous orders (not the current one), newest
+ * first. The inbound processor scopes every conversation to the LATEST order,
+ * so a question about something bought earlier was answered against the wrong
+ * products, or got "which product do you mean?".
+ */
+async function fetchEarlierOrderProducts(
+  merchantId: string,
+  userId: string,
+  excludeOrderId: string | undefined,
+  excludeProductIds: string[],
+): Promise<OrderProductMeta[]> {
+  // Best effort: this only widens the search, so any failure means "no earlier
+  // products", never a failed reply.
+  try {
+    return await fetchEarlierOrderProductsUnsafe(merchantId, userId, excludeOrderId, excludeProductIds);
+  } catch (error) {
+    logger.warn({ merchantId, error: error instanceof Error ? error.message : String(error) }, 'Earlier-order product lookup failed');
+    return [];
+  }
+}
+
+async function fetchEarlierOrderProductsUnsafe(
+  merchantId: string,
+  userId: string,
+  excludeOrderId: string | undefined,
+  excludeProductIds: string[],
+): Promise<OrderProductMeta[]> {
+  const serviceClient = getSupabaseServiceClient();
+  let query = serviceClient
+    .from('orders')
+    .select('id')
+    .eq('merchant_id', merchantId)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(4);
+  if (excludeOrderId) query = query.neq('id', excludeOrderId);
+  const { data: orders, error } = await query;
+  if (error || !orders || orders.length === 0) return [];
+
+  const productIds: string[] = [];
+  for (const order of orders.slice(0, 3)) {
+    try {
+      const scope = await getOrderProductContextResolved(String(order.id), merchantId);
+      productIds.push(...(scope?.productIds || []));
+    } catch {
+      // An order whose items can't be resolved just contributes nothing.
+    }
+  }
+  const exclude = new Set(excludeProductIds);
+  return fetchOrderProductsByIds(merchantId, productIds.filter((id) => !exclude.has(id)));
 }
 
 function resolveMentionedOrderProduct(input: {
@@ -1727,7 +1805,7 @@ export async function generateAIResponse(
   if (intent === 'question') {
     try {
       const structuredStateRuntimeHint = buildStructuredStatePromptContext(structuredState);
-      const ragQuery = postDeliveryFollowUp.ragQueryOverride || message;
+      const ragQuery = postDeliveryFollowUp.ragQueryOverride || buildFollowUpRetrievalQuery(message, conversationHistory);
       const ragConfig = getCosmeticRagPolicy(ragQuery);
       const preferredSections = ragConfig.preferredSectionTypes;
       const orderScope = effectiveOrderId
@@ -1760,12 +1838,34 @@ export async function generateAIResponse(
         });
         resolvedState = mergeFlowStateWithStructuredState(resolvedState, structuredState);
         pilotSelectedProducts = resolvedState.selected_products === 'all' ? 'all' : resolvedState.selected_products;
-        const productResolution = resolveMentionedOrderProduct({
+        let productResolution = resolveMentionedOrderProduct({
           message,
           conversationHistory: stateHistory,
           orderProducts: resolvedOrderProducts,
           lang: responseLang,
         });
+
+        // Nothing in the latest order matched: the customer may be asking about
+        // something from an earlier order. Only an exact name match switches.
+        if (!isRoutineFlow && !productResolution.productId && !productResolution.uncertain) {
+          const earlierProducts = await fetchEarlierOrderProducts(
+            merchantId,
+            userId,
+            effectiveOrderId,
+            resolvedOrderProducts.map((item) => item.id),
+          );
+          const earlier = pickEarlierOrderProduct({
+            message,
+            conversationHistory: stateHistory,
+            earlierProducts,
+            lang: responseLang,
+          });
+          if (earlier) {
+            productResolution = { productId: earlier.id, reason: 'exact_name' };
+            resolvedOrderProducts = [...resolvedOrderProducts, earlier];
+            logger.info({ merchantId, conversationId, productId: earlier.id }, 'Question resolved to a product from an earlier order');
+          }
+        }
 
         if (isRoutineFlow) {
           routineClassifications = await classifyRoutineProducts(openai, llmModel, orderProducts);
@@ -2239,7 +2339,7 @@ export async function generateAIResponse(
     || (intent === 'chat' && Boolean(effectiveOrderId));
   if (loadsProductEvidence) {
     try {
-      const ragQuery = postDeliveryFollowUp.ragQueryOverride || message;
+      const ragQuery = postDeliveryFollowUp.ragQueryOverride || buildFollowUpRetrievalQuery(message, conversationHistory);
       let orderProductIds: string[] | undefined;
       let orderScopeSource: string | undefined;
       if (effectiveOrderId) {
