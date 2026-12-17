@@ -2,7 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from 'react-router';
 import { redirect, useLoaderData } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { isPlanKey } from '../services/planDefinitions';
-import { PLAN_TIERS, type PlanKey } from '../lib/planTiers';
+import { PLAN_QUOTA_NOTE, PLAN_TIERS, type PlanKey } from '../lib/planTiers';
 import { supportMailto } from '../lib/support';
 import { SectionCard, ShellPage } from '../components/shell-ui';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
@@ -129,7 +129,7 @@ export default function BillingPage() {
 
       <SectionCard
         title="Compare plans"
-        subtitle="Pick based on chat volume and feature depth. You will confirm billing inside Shopify on the next screen."
+        subtitle="Every plan starts with a 14-day free trial. Pick by how many customer questions you expect; you confirm billing inside Shopify on the next screen."
       >
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))" gap="base">
           {PLAN_TIERS.map((plan) => {
@@ -154,6 +154,7 @@ export default function BillingPage() {
                       {plan.recommended ? <s-badge tone="success">Recommended</s-badge> : null}
                       {isCurrentTier ? <s-badge tone="info">Current</s-badge> : null}
                     </s-grid>
+        <s-paragraph color="subdued">{PLAN_QUOTA_NOTE}</s-paragraph>
                     <s-stack direction="inline" gap="small-200" alignItems="center">
                       <s-badge tone="info">{plan.monthly}</s-badge>
                       <s-badge>{plan.yearly}</s-badge>

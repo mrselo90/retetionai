@@ -28,17 +28,23 @@ export const PLAN_TIERS: ReadonlyArray<{
   ctaLabel: string;
   features: readonly string[];
 }> = [
+  // What each line promises must match the code: the quota counts only AI
+  // answers to customer messages (whatsappOutbox isBillableAiMessageKind);
+  // post-delivery messages are not counted. Every plan links the store's own
+  // number (linked device). There is no per-answer overage: at the quota, new
+  // questions go to the team (whatsappInboundProcessor TEAM_WILL_REPLY).
   {
     tier: 'Starter',
     monthly: '$29/mo',
     yearly: '$290/yr',
     planKey: STARTER_MONTHLY_PLAN,
-    audience: 'Best for new or low-volume stores starting post-purchase support.',
+    audience: 'For new or small stores starting post-purchase support.',
     yearlySavings: 'Save $58 with yearly billing (2 months free).',
     ctaLabel: 'Choose Starter plan',
     features: [
-      '150 included chats per month',
-      'Up to 20 recipes',
+      'Usage instructions on WhatsApp after every delivered order',
+      '150 AI answers to customer questions per month',
+      'Up to 20 products with usage guides',
       'Your own WhatsApp number',
       'Basic analytics',
     ],
@@ -49,15 +55,15 @@ export const PLAN_TIERS: ReadonlyArray<{
     yearly: '$690/yr',
     planKey: GROWTH_MONTHLY_PLAN,
     recommended: true,
-    audience: 'Best for active stores with daily support traffic and regular repeat orders.',
+    audience: 'For active stores with daily orders and regular repeat buyers.',
     yearlySavings: 'Save $138 with yearly billing (2 months free).',
     ctaLabel: 'Choose Growth plan',
     features: [
-      '1,000 included chats per month',
-      'Up to 500 recipes',
-      'Your own WhatsApp number',
-      'AI vision for product photos',
-      'Upsell links in conversations',
+      'Everything in Starter',
+      '1,000 AI answers to customer questions per month',
+      'Up to 500 products with usage guides',
+      'Understands photos customers send of their product',
+      'Product link suggestions in conversations',
     ],
   },
   {
@@ -65,18 +71,22 @@ export const PLAN_TIERS: ReadonlyArray<{
     monthly: '$169/mo',
     yearly: '$1,690/yr',
     planKey: PRO_MONTHLY_PLAN,
-    audience: 'Best for high-volume operations that need advanced automation and insights.',
+    audience: 'For high-volume stores that want deeper insight and hands-on help.',
     yearlySavings: 'Save $338 with yearly billing (2 months free).',
     ctaLabel: 'Choose Pro plan',
     features: [
-      '3,000 included chats per month',
-      'Unlimited recipes',
-      'Your own WhatsApp number',
+      'Everything in Growth',
+      '3,000 AI answers to customer questions per month',
+      'Unlimited products with usage guides',
       'Advanced analytics',
-      'Smart re-order engine',
+      'Priority setup and support',
     ],
   },
 ] as const;
+
+/** Shown under the plans: how the quota works, so no plan reads as metered. */
+export const PLAN_QUOTA_NOTE =
+  'Post-delivery messages are not counted. Only AI answers to customer questions count toward the monthly quota. When it is used up, new questions go to your team with a "we\'ll reply soon" note until next month or an upgrade. No extra charges.';
 
 /** The lowest monthly price, e.g. "$29/mo", for "plans from …". */
 export const STARTING_PRICE = PLAN_TIERS[0].monthly;

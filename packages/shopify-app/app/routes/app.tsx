@@ -468,8 +468,8 @@ function ChatLimitBanner({ usage }: { usage: { used: number; included: number } 
       tone={reached ? 'critical' : 'warning'}
       heading={
         reached
-          ? `All ${usage.included} AI chats in your plan are used this month`
-          : `${usage.used} of ${usage.included} AI chats used this month`
+          ? `All ${usage.included} AI answers in your plan are used this month`
+          : `${usage.used} of ${usage.included} AI answers used this month`
       }
     >
       <s-paragraph>
