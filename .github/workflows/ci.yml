@@ -94,3 +94,20 @@ jobs:
       - name: Run tests
         run: pnpm -r test
 
+  wa-worker:
+    name: wa-worker (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/wa-worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/wa-worker/go.mod
+          cache-dependency-path: packages/wa-worker/go.sum
+
+      - name: Vet and test
+        run: go vet ./... && go test ./...

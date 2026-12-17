@@ -1,167 +1,107 @@
-# Database Backup Strategy
+# Database backups
 
-## Overview
+Recete's data lives in one Supabase Postgres database (schemas `public`,
+`shopify`, plus Supabase's own `auth`, `storage`, ...). Two layers protect it:
 
-This document outlines the backup strategy for Recete Retention Agent's PostgreSQL database (Supabase).
+1. **Supabase's own backups** (Dashboard -> Database -> Backups). What is kept
+   depends on the plan; check it there rather than assuming.
+2. **Our encrypted off-site backup**: a daily `pg_dump` of the whole database,
+   encrypted with gpg, uploaded with rclone to storage we control, kept 14
+   days. It does not depend on the Supabase account still being reachable.
 
-## Backup Methods
+Files: `scripts/backup/backup-db.sh` (the job),
+`scripts/backup/recete-backup.service` + `recete-backup.timer` (systemd),
+`scripts/backup/backup.env.example` (settings).
 
-### 1. Supabase Automated Backups
+## Install (once, on the droplet, as root)
 
-If using Supabase hosted database:
-- **Automatic**: Daily backups retained for 7 days
-- **Point-in-time recovery**: Available for Pro plan and above
-- **Manual backups**: Can be triggered via Supabase dashboard
+Nothing in the deploy installs this; do it by hand.
 
-### 2. Manual pg_dump Backups
+1. Tools. `pg_dump` must be at least the server's Postgres major version
+   (Dashboard -> Settings -> Infrastructure):
+   ```bash
+   apt-get install -y gnupg rclone
+   # pg_dump from the PGDG repo, matching the server major (17 shown):
+   apt-get install -y postgresql-client-17
+   pg_dump --version
+   ```
+2. Off-site storage: create a bucket (Backblaze B2, S3, R2, ...) in an account
+   separate from the droplet's, with a key limited to that bucket, then
+   `rclone config` and add a remote (e.g. `offsite`). Check:
+   `rclone lsd offsite:`.
+3. Secrets:
+   ```bash
+   install -d -m 700 /etc/recete
+   install -m 600 /root/retetionai/scripts/backup/backup.env.example /etc/recete/backup.env
+   openssl rand -base64 48   # paste as BACKUP_ENCRYPTION_KEY
+   vi /etc/recete/backup.env # set BACKUP_ENCRYPTION_KEY, RCLONE_REMOTE
+   ```
+   **Store the encryption key in the team password manager too.** Without it no
+   backup can be restored, and it must survive losing the droplet.
+   `DATABASE_URL` is read from `/root/retetionai/.env`. It must be a direct or
+   session-pooler URL (port 5432); set `BACKUP_DATABASE_URL` in
+   `/etc/recete/backup.env` if the app's URL is the transaction pooler.
+4. Units:
+   ```bash
+   cp /root/retetionai/scripts/backup/recete-backup.{service,timer} /etc/systemd/system/
+   systemctl daemon-reload
+   systemctl start recete-backup.service      # first run now
+   journalctl -u recete-backup.service -n 50  # expect "Backup complete"
+   systemctl enable --now recete-backup.timer
+   systemctl list-timers recete-backup.timer
+   ```
+5. Optional: set `BACKUP_HEALTHCHECK_URL` (e.g. a healthchecks.io check, daily
+   period) so a backup that stops running raises an alert.
 
-For self-hosted PostgreSQL:
+The unit files reference `/root/retetionai`; adjust if the checkout moves.
 
-```bash
-# Full database backup
-pg_dump -h $DB_HOST -U $DB_USER -d $DB_NAME -F c -f backup_$(date +%Y%m%d_%H%M%S).dump
+## Restore drill (monthly; never against production)
 
-# Compressed backup
-pg_dump -h $DB_HOST -U $DB_USER -d $DB_NAME -F c -Z 9 -f backup_$(date +%Y%m%d_%H%M%S).dump.gz
-```
-
-### 3. Automated Backup Script
-
-Create a cron job for automated backups:
-
-```bash
-# Add to crontab (runs daily at 2 AM)
-0 2 * * * /path/to/backup-script.sh
-```
-
-**backup-script.sh:**
-```bash
-#!/bin/bash
-BACKUP_DIR="/backups/recete"
-DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="$BACKUP_DIR/backup_$DATE.dump"
-
-mkdir -p $BACKUP_DIR
-
-# Create backup
-pg_dump -h $DB_HOST -U $DB_USER -d $DB_NAME -F c -f $BACKUP_FILE
-
-# Compress
-gzip $BACKUP_FILE
-
-# Remove backups older than 30 days
-find $BACKUP_DIR -name "*.dump.gz" -mtime +30 -delete
-
-# Upload to S3 (optional)
-aws s3 cp $BACKUP_FILE.gz s3://your-backup-bucket/recete/
-```
-
-## Restore Procedures
-
-### From Supabase Backup
-
-1. Go to Supabase Dashboard
-2. Navigate to Database > Backups
-3. Select backup point
-4. Click "Restore"
-
-### From pg_dump File
+Restores into a scratch database, so it is safe to practise.
 
 ```bash
-# Restore from dump file
-pg_restore -h $DB_HOST -U $DB_USER -d $DB_NAME -c backup_file.dump
+# 1. Pick a backup and fetch it
+rclone lsl offsite:recete-backups/db | sort -k2,3 | tail -3
+rclone copy offsite:recete-backups/db/recete-db-<STAMP>.dump.gpg /tmp/restore/
+rclone copy offsite:recete-backups/db/recete-db-<STAMP>.dump.gpg.sha256 /tmp/restore/
+cd /tmp/restore && sha256sum -c recete-db-<STAMP>.dump.gpg.sha256
 
-# Restore from compressed file
-gunzip -c backup_file.dump.gz | pg_restore -h $DB_HOST -U $DB_USER -d $DB_NAME -c
+# 2. Decrypt (prompts for the key; or --passphrase-fd 0 < keyfile)
+gpg --decrypt --output recete.dump recete-db-<STAMP>.dump.gpg
+pg_restore --list recete.dump | head        # sanity: the TOC is readable
+
+# 3. Restore into a scratch Postgres (local docker shown)
+docker run -d --name restore-test -e POSTGRES_PASSWORD=x -p 55432:5432 postgres:17
+pg_restore --dbname=postgres://postgres:x@localhost:55432/postgres \
+  --no-owner --no-privileges --schema=public --schema=shopify recete.dump
+# Supabase-managed schemas (auth, storage, extensions) and their roles do not
+# exist in plain Postgres; errors about them are expected in the drill.
+
+# 4. Check it
+psql postgres://postgres:x@localhost:55432/postgres -c \
+  "select (select count(*) from public.merchants) merchants,
+          (select count(*) from public.users) users,
+          (select max(applied_at) from public._migrations) last_migration;"
+
+# 5. Clean up: the dump holds customer personal data
+docker rm -f restore-test && rm -rf /tmp/restore
 ```
 
-### Partial Restore (Specific Tables)
+Record the date, backup used and row counts in the agent-memory daily note.
 
-```bash
-# Restore only specific tables
-pg_restore -h $DB_HOST -U $DB_USER -d $DB_NAME -t merchants -t products backup_file.dump
-```
+## Real restore (production incident)
 
-## Backup Retention Policy
+1. Stop writers: `pm2 stop api workers shopify-shell wa-worker`.
+2. Prefer Supabase's own restore / PITR if it covers the point in time needed.
+3. Otherwise restore our dump into a **new** Supabase project (never over the
+   damaged one first), with `pg_restore --no-owner --no-privileges
+   --schema=public --schema=shopify`, verify, then point `DATABASE_URL` and the
+   Supabase keys in `/root/retetionai/.env` at it and
+   `pm2 startOrReload ecosystem.config.cjs --update-env`.
+4. Data written after the backup's timestamp is lost; note the window.
 
-- **Daily backups**: Keep for 7 days
-- **Weekly backups**: Keep for 4 weeks
-- **Monthly backups**: Keep for 12 months
-- **Yearly backups**: Keep indefinitely
+## Retention
 
-## Backup Verification
-
-Regularly verify backups are restorable:
-
-```bash
-# Test restore to temporary database
-createdb test_restore
-pg_restore -d test_restore backup_file.dump
-# Verify data
-psql -d test_restore -c "SELECT COUNT(*) FROM merchants;"
-# Drop test database
-dropdb test_restore
-```
-
-## Disaster Recovery Plan
-
-1. **Identify failure**: Database corruption, data loss, etc.
-2. **Stop services**: Prevent further data corruption
-3. **Assess damage**: Determine backup point needed
-4. **Restore backup**: Use most recent clean backup
-5. **Verify data**: Check critical tables
-6. **Resume services**: Start API, Workers, Web
-7. **Monitor**: Watch for errors and data consistency
-
-## Backup Storage
-
-### Local Storage
-- Store backups on separate disk/volume
-- Use RAID for redundancy
-
-### Cloud Storage
-- **AWS S3**: Recommended for production
-- **Google Cloud Storage**: Alternative option
-- **Azure Blob Storage**: Alternative option
-
-### Encryption
-
-Encrypt backups at rest:
-
-```bash
-# Create encrypted backup
-pg_dump -h $DB_HOST -U $DB_USER -d $DB_NAME -F c | \
-  gzip | \
-  openssl enc -aes-256-cbc -salt -out backup_encrypted.dump.gz.enc -k $ENCRYPTION_KEY
-```
-
-## Monitoring
-
-Set up alerts for:
-- Backup failures
-- Backup size anomalies
-- Backup age (if backups stop running)
-
-## Best Practices
-
-1. **Test restores regularly**: Monthly at minimum
-2. **Store backups off-site**: Use cloud storage
-3. **Encrypt sensitive data**: Especially customer PII
-4. **Document procedures**: Keep restore steps documented
-5. **Automate everything**: Use cron jobs or scheduled tasks
-6. **Monitor backup health**: Set up alerts
-7. **Version control migrations**: Track schema changes
-
-## Supabase-Specific
-
-For Supabase hosted databases:
-
-- Use Supabase dashboard for backups
-- Enable point-in-time recovery (Pro plan)
-- Export backups to S3 for long-term storage
-- Use Supabase CLI for programmatic backups
-
-```bash
-# Using Supabase CLI
-supabase db dump -f backup.sql
-```
+Remote: 14 days (`BACKUP_RETENTION_DAYS`), pruned by the job itself after each
+successful upload. Local copies in `/var/backups/recete`: 2 days. For longer
+history, add object-lock or lifecycle rules on the bucket.

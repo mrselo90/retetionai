@@ -9,7 +9,7 @@ export default function TermsOfServicePage() {
       <div className="max-w-4xl mx-auto">
         <div className="bg-white rounded-lg shadow-sm p-8">
           <h1 className="text-3xl font-bold text-zinc-900 mb-8">Terms of Service</h1>
-          <p className="text-sm text-zinc-600 mb-8">Last updated: March 12, 2026</p>
+          <p className="text-sm text-zinc-600 mb-8">Last updated: December 17, 2026</p>
 
           <div className="prose prose-zinc max-w-none">
             <section className="mb-8">
@@ -45,9 +45,44 @@ export default function TermsOfServicePage() {
                 <li>Maintaining the confidentiality of your account credentials</li>
                 <li>All activities that occur under your account</li>
                 <li>Using strong passwords and protecting access to your staff accounts</li>
-                <li>Ensuring compliance with WhatsApp Business API policies</li>
+                <li>Your use of WhatsApp through the Service, as described in section 3a</li>
                 <li>Obtaining necessary consents from end users</li>
               </ul>
+            </section>
+
+            <section className="mb-8">
+              <h2 className="text-2xl font-semibold text-zinc-900 mb-4">3a. WhatsApp Messaging</h2>
+              <p className="text-zinc-700 mb-4">
+                The Service does not use the WhatsApp Business API. Messages are sent from your own
+                WhatsApp number, which you link to the Service as a device (in the same way as
+                WhatsApp Web). You can unlink it at any time from WhatsApp or from your dashboard.
+              </p>
+              <p className="text-zinc-700 mb-4">You are responsible for:</p>
+              <ul className="list-disc pl-6 text-zinc-700 mb-4">
+                <li>
+                  Holding a WhatsApp account for that number and complying with WhatsApp&apos;s
+                  terms and policies that apply to it
+                </li>
+                <li>
+                  Obtaining and recording your customers&apos; consent before they are sent
+                  messages, honouring opt-outs (such as a reply of STOP), and complying with the
+                  marketing and data-protection laws that apply to you
+                </li>
+                <li>
+                  The content and volume of the messages sent from your number
+                </li>
+              </ul>
+              <p className="text-zinc-700 mb-4">
+                WhatsApp may limit, suspend or ban numbers that send automated or unsolicited
+                messages, or that customers block or report. That risk rests with you as the owner
+                of the number. Recete does not control WhatsApp&apos;s enforcement decisions and is
+                not liable for any restriction WhatsApp places on your number. Guidance is
+                available on our{' '}
+                <Link href="/whatsapp-gdpr" className="text-blue-600 hover:underline">
+                  WhatsApp &amp; GDPR page
+                </Link>
+                .
+              </p>
             </section>
 
             <section className="mb-8">

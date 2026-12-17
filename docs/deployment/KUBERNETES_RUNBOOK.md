@@ -265,5 +265,5 @@ curl https://your-domain.com/health
 
 ## 10. CI/CD (optional)
 
-- **Build and push images**: On git tag push (e.g. `v1.0.0`), workflow `.github/workflows/build-images.yml` builds api, workers, web and pushes to GHCR (or set `REGISTRY` and secrets for GCR/ECR). See workflow file for required secrets (e.g. `NEXT_PUBLIC_*` for web build).
+- **Build and push images**: there is no image build workflow (the old `build-images.yml` pointed at a Dockerfile that does not exist and was removed). Production runs on PM2, see `docs/deployment/DEPLOYMENT.md`.
 - **CD**: After images are pushed, update K8s (e.g. `kubectl set image deployment/api api=... -n recete`) or Helm upgrade; keep deploy order as in [Deploy order](#3-deploy-order).

@@ -9,7 +9,7 @@ export default function SecurityPage() {
       <div className="max-w-4xl mx-auto">
         <div className="bg-white rounded-lg shadow-sm p-8">
           <h1 className="text-3xl font-bold text-zinc-900 mb-8">Security Overview</h1>
-          <p className="text-sm text-zinc-600 mb-8">Last updated: March 12, 2026</p>
+          <p className="text-sm text-zinc-600 mb-8">Last updated: December 17, 2026</p>
 
           <div className="prose prose-zinc max-w-none">
             <section className="mb-8">
@@ -42,9 +42,7 @@ export default function SecurityPage() {
             <section className="mb-8">
               <h2 className="text-2xl font-semibold text-zinc-900 mb-4">4. Backups and Recovery</h2>
               <p className="text-zinc-700 mb-4">
-                We maintain documented backup and recovery procedures. Backup encryption status
-                should be confirmed against the active production environment before making
-                compliance attestations.
+                We maintain documented backup and restore procedures for production data.
               </p>
             </section>
 

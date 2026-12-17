@@ -148,11 +148,12 @@ export default function ShopifyMapPage() {
   /** Strip HTML to plain text for RAG / AI context (stored in raw_text) */
   const stripHtmlForRag = (html: string | undefined): string | undefined => {
     if (!html?.trim()) return undefined;
-    const doc = typeof document !== 'undefined' ? document : null;
-    if (doc) {
-      const div = doc.createElement('div');
-      div.innerHTML = html;
-      return div.textContent?.trim() || div.innerText?.trim() || undefined;
+    // DOMParser builds an inert document: unlike assigning innerHTML on an
+    // element of the live page, scripts and event handlers (e.g. <img onerror>)
+    // in the Shopify description never run.
+    if (typeof DOMParser !== 'undefined') {
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      return parsed.body.textContent?.replace(/\s+/g, ' ').trim() || undefined;
     }
     return (
       html

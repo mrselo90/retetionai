@@ -15,7 +15,6 @@ RED='\033[0;31m'
 NC='\033[0m' # No Color
 
 # Configuration
-# Configuration
 PROJECT_DIR="/root/retetionai"
 # Source environment variables if .env exists
 if [ -f .env ]; then
@@ -25,33 +24,28 @@ if [ -f .env ]; then
 fi
 DB_URL="${DATABASE_URL}"
 
-echo -e "${BLUE}Step 1/7: Pulling latest code from git${NC}"
+echo -e "${BLUE}Step 1/6: Pulling latest code from git${NC}"
 cd "$PROJECT_DIR"
 git pull origin main
 echo -e "${GREEN}✓ Code updated${NC}"
 echo ""
 
-echo -e "${BLUE}Step 2/7: Installing dependencies${NC}"
-pnpm install
+echo -e "${BLUE}Step 2/6: Installing dependencies${NC}"
+pnpm install --frozen-lockfile
 echo -e "${GREEN}✓ Dependencies installed${NC}"
 echo ""
 
-echo -e "${BLUE}Step 3/7: Running database migration (performance indexes)${NC}"
-if [ -z "$DB_URL" ]; then
-    echo -e "${YELLOW}⚠ DATABASE_URL not set. Skipping migration.${NC}"
-    echo -e "${YELLOW}  Run manually: psql \$DATABASE_URL -f supabase/migrations/010_performance_indexes.sql${NC}"
-else
-    psql "$DB_URL" -f supabase/migrations/010_performance_indexes.sql
-    echo -e "${GREEN}✓ Database indexes created${NC}"
-fi
-echo ""
-
-echo -e "${BLUE}Step 4/7: Building application${NC}"
-NODE_ENV=production pnpm build
+echo -e "${BLUE}Step 3/6: Building application${NC}"
+# The same per-commit build the GitHub deploy uses. PM2 serves web and the
+# Shopify shell from the folders named in .next-current / .build-current
+# (ecosystem.config.cjs), which only this script writes; a plain `pnpm build`
+# rebuilt .next and build/ that nothing serves.
+# Database migrations are deliberately not run here: see supabase/RUN_MIGRATIONS.md.
+NODE_ENV=production scripts/deploy/build-release.sh
 echo -e "${GREEN}✓ Build completed${NC}"
 echo ""
 
-echo -e "${BLUE}Step 5/7: Reloading PM2 from ecosystem.config.cjs${NC}"
+echo -e "${BLUE}Step 4/6: Reloading PM2 from ecosystem.config.cjs${NC}"
 # startOrRestart, not start: `start` on an already-running app errors instead of
 # reloading it. Stdio detached so pm2 does not hold this script's channel.
 pm2 startOrRestart ecosystem.config.cjs --update-env </dev/null >/dev/null 2>&1
@@ -64,7 +58,7 @@ pm2 startOrRestart ecosystem.config.cjs --update-env </dev/null >/dev/null 2>&1
 echo -e "${GREEN}✓ Recete services reloaded from ecosystem config${NC}"
 echo ""
 
-echo -e "${BLUE}Step 6/7: Verifying services${NC}"
+echo -e "${BLUE}Step 5/6: Verifying services${NC}"
 sleep 3
 pm2 list
 echo ""
@@ -90,7 +84,7 @@ else
 fi
 echo ""
 
-echo -e "${BLUE}Step 7/7: Performance verification${NC}"
+echo -e "${BLUE}Step 6/6: Performance verification${NC}"
 
 # Test API health (Port 3002)
 echo "Testing API..."

@@ -8,8 +8,10 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { routing } from '@/i18n/routing';
+import { SITE_URL } from '@/lib/siteUrl';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: 'Recete — AI-Powered WhatsApp Retention for E-Commerce',
   description:
     'Recete helps e-commerce merchants reduce returns and increase LTV with AI-driven WhatsApp messages. Post-purchase automation that actually works.',
