@@ -135,7 +135,7 @@ export async function reconcileScheduledTasks(now: Date = new Date()): Promise<{
 
       if (job && task.status === 'pending') {
         // The job ran to the end but the row never heard (a skip before
-        // migration 054, or a failed status update). Record its outcome.
+        // migration 055, or a failed status update). Record its outcome.
         const state = await job.getState();
         const result = (job.returnvalue ?? {}) as { success?: boolean; skipped?: boolean; reason?: string };
         const patch =

@@ -264,7 +264,7 @@ function buildSendFailureError(sendResult: {
 type ServiceClient = ReturnType<typeof getSupabaseServiceClient>;
 
 /**
- * Record why a scheduled message did not go out (migration 054). Without this
+ * Record why a scheduled message did not go out (migration 055). Without this
  * a skipped task stayed 'pending' forever, which also blocked rescheduling.
  * Only a still-pending row changes: a cancelled one keeps its status.
  */
