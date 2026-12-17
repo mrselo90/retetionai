@@ -68,16 +68,14 @@ export default function TermsOfServicePage() {
                   messages, honouring opt-outs (such as a reply of STOP), and complying with the
                   marketing and data-protection laws that apply to you
                 </li>
-                <li>
-                  The content and volume of the messages sent from your number
-                </li>
+                <li>The content and volume of the messages sent from your number</li>
               </ul>
               <p className="text-zinc-700 mb-4">
                 WhatsApp may limit, suspend or ban numbers that send automated or unsolicited
                 messages, or that customers block or report. That risk rests with you as the owner
                 of the number. Recete does not control WhatsApp&apos;s enforcement decisions and is
-                not liable for any restriction WhatsApp places on your number. Guidance is
-                available on our{' '}
+                not liable for any restriction WhatsApp places on your number. Guidance is available
+                on our{' '}
                 <Link href="/whatsapp-gdpr" className="text-blue-600 hover:underline">
                   WhatsApp &amp; GDPR page
                 </Link>
