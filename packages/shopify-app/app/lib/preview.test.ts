@@ -30,6 +30,20 @@ describe('pickPreviewProducts', () => {
     expect(picks.map((x) => x.id)).toEqual(['3', '4', '5']);
   });
 
+  it('never picks a gift card and prefers the richest description', () => {
+    const picks = pickPreviewProducts(
+      [
+        p('gift', { title: 'Gift Card', descriptionHtml: '<p>Gift card for purchases at the store.</p>' }),
+        p('typed', { productType: 'Gift Card' }),
+        p('short', { descriptionHtml: '<p>Serum.</p>' }),
+        p('long', { descriptionHtml: '<p>Apply 2-3 drops morning and evening. Avoid the eye area.</p>' }),
+      ],
+      [],
+      3
+    );
+    expect(picks.map((x) => x.id)).toEqual(['long', 'short']);
+  });
+
   it('skips products drafted before and answers none for a count of 0', () => {
     expect(pickPreviewProducts([p('1'), p('2')], ['1'], 3).map((x) => x.id)).toEqual(['2']);
     expect(pickPreviewProducts([p('1')], [], 0)).toEqual([]);
