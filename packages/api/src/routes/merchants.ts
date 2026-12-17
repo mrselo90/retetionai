@@ -21,6 +21,7 @@ import { ShopSettingsService } from '../lib/multiLangRag/shopSettingsService.js'
 import { normalizeLangCode } from '../lib/multiLangRag/utils.js';
 import { buildProductKnowledgeHealthMap, summarizeMerchantKnowledgeHealth } from '../lib/knowledgeHealth.js';
 import { clearMerchantDataKeepMerchant } from '../lib/dataDeletion.js';
+import { mergePersonaSettings } from '../lib/personaSettings.js';
 
 const merchants = new Hono();
 
@@ -135,10 +136,9 @@ merchants.put('/me', async (c) => {
           ? existing.persona_settings as Record<string, unknown>
           : {};
 
-      updates.persona_settings = {
-        ...currentPersona,
-        ...body.persona_settings,
-      };
+      // A key sent as null is removed, so clearing a field (bot name,
+      // welcome template) actually clears it instead of keeping the old value.
+      updates.persona_settings = mergePersonaSettings(currentPersona, body.persona_settings);
     }
 
     if (body.notification_phone !== undefined) {

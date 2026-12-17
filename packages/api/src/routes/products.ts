@@ -387,10 +387,6 @@ products.get('/instructions/list', async (c) => {
 });
 
 /**
- * List active product facts snapshots for merchant (for UI insights)
- * GET /api/products/facts?product_ids=...
- */
-/**
  * Draft customer guidance for products from their title and description.
  * POST /api/products/instructions/draft
  * Body: { products: [{ key, title, description?, productType?, vendor? }] } (max 10)
@@ -424,38 +420,83 @@ products.post('/instructions/draft', requirePaidSubscription as any, validateBod
   }
 });
 
-products.get('/facts', async (c) => {
-  const merchantId = c.get('merchantId');
+/**
+ * List active product facts snapshots for merchant (for UI insights)
+ * GET  /api/products/facts?product_ids=a,b,c   (kept for older callers)
+ * POST /api/products/facts  { product_ids: string[] }
+ *
+ * POST exists because a catalog of a few hundred products put every id in the
+ * URL and broke the request. Ids are looked up in chunks so the database query
+ * string stays short too.
+ */
+const FACTS_LOOKUP_CHUNK = 200;
+const FACTS_MAX_IDS = 5000;
+
+async function listProductFacts(merchantId: string, productIds: string[]) {
   const serviceClient = getSupabaseServiceClient();
-  const rawIds = String(c.req.query('product_ids') || '');
-  const productIds = rawIds
-    .split(',')
-    .map((id) => id.trim())
-    .filter(Boolean);
-
-  if (productIds.length === 0) {
-    return c.json({ facts: [] });
+  const rows: any[] = [];
+  for (let i = 0; i < productIds.length; i += FACTS_LOOKUP_CHUNK) {
+    const chunk = productIds.slice(i, i + FACTS_LOOKUP_CHUNK);
+    const { data, error } = await serviceClient
+      .from('product_facts')
+      .select('product_id, detected_language, facts_json, source_type, source_url')
+      .eq('merchant_id', merchantId)
+      .eq('is_active', true)
+      .in('product_id', chunk);
+    if (error) return null;
+    rows.push(...(data || []));
   }
-
-  const { data: rows, error } = await serviceClient
-    .from('product_facts')
-    .select('product_id, detected_language, facts_json, source_type, source_url')
-    .eq('merchant_id', merchantId)
-    .eq('is_active', true)
-    .in('product_id', productIds);
-
-  if (error) {
-    return c.json({ error: 'Failed to fetch product facts' }, 500);
-  }
-
-  const facts = (rows || []).map((row: any) => ({
+  return rows.map((row: any) => ({
     product_id: row.product_id,
     detected_language: row.detected_language || null,
     facts_json: row.facts_json || null,
     source_type: row.source_type || null,
     source_url: row.source_url || null,
   }));
+}
 
+function normalizeProductIds(raw: unknown[]): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+products.get('/facts', async (c) => {
+  const merchantId = c.get('merchantId') as string;
+  const productIds = normalizeProductIds(String(c.req.query('product_ids') || '').split(','));
+  if (productIds.length === 0) {
+    return c.json({ facts: [] });
+  }
+  const facts = await listProductFacts(merchantId, productIds);
+  if (!facts) {
+    return c.json({ error: 'Failed to fetch product facts' }, 500);
+  }
+  return c.json({ facts });
+});
+
+products.post('/facts', async (c) => {
+  const merchantId = c.get('merchantId') as string;
+  const body = await c.req.json().catch(() => null);
+  const rawIds = body && Array.isArray(body.product_ids) ? (body.product_ids as unknown[]) : null;
+  if (!rawIds) {
+    return c.json({ error: 'product_ids must be an array' }, 400);
+  }
+  const productIds = normalizeProductIds(rawIds);
+  if (productIds.length > FACTS_MAX_IDS) {
+    return c.json({ error: `At most ${FACTS_MAX_IDS} product ids per request` }, 400);
+  }
+  if (productIds.length === 0) {
+    return c.json({ facts: [] });
+  }
+  const facts = await listProductFacts(merchantId, productIds);
+  if (!facts) {
+    return c.json({ error: 'Failed to fetch product facts' }, 500);
+  }
   return c.json({ facts });
 });
 

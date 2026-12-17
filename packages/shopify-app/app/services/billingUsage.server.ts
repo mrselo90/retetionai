@@ -291,10 +291,6 @@ async function applyUsageEvent(params: {
   const shop = await ensureShop(params.shopDomain);
   const snapshotBefore = await getPlanSnapshotByDomain(params.shopDomain);
   const definition = getPlanDefinition(snapshotBefore.planType, snapshotBefore.billingInterval);
-  const accessToken =
-    params.eventType === INTERNAL_EVENT_TYPE_CHAT
-      ? await getOfflineAccessToken(params.shopDomain)
-      : null;
 
   const receipt = await prisma.usageEventReceipt.upsert({
     where: {
@@ -380,9 +376,12 @@ async function applyUsageEvent(params: {
         throw new Error(`Usage billing line item missing for shop ${params.shopDomain}`);
       }
 
+      // Only now: most events are inside the allowance or already processed,
+      // and fetching (possibly refreshing) a Shopify token for them was wasted.
+      const accessToken = await getOfflineAccessToken(params.shopDomain);
       usageRecordId = await createUsageRecord({
         shopDomain: params.shopDomain,
-        accessToken: accessToken!,
+        accessToken,
         subscriptionLineItemId: snapshotAfter.subscriptionLineItemId,
         amount: Number((definition.overageRate * chargedUnits).toFixed(2)),
         description:

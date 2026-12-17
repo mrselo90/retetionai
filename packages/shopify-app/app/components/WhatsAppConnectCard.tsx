@@ -5,9 +5,10 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { useFetcher } from 'react-router';
+import { useFetcher, useOutletContext } from 'react-router';
 import { useAppBridge } from '@shopify/app-bridge-react';
 import type { WhatsAppConnectionStatus } from '../platform.server';
+import type { AppBootstrapContext } from '../routes/app';
 
 type LoaderResult = { ok: true; status: WhatsAppConnectionStatus } | { ok: false; error: string };
 type ActionResult =
@@ -49,6 +50,14 @@ export function WhatsAppConnectCard({ initial }: { initial: WhatsAppConnectionSt
   const actor = useFetcher<ActionResult>();
   const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(initial);
   const shopify = useAppBridge();
+  // The shell's setup progress and WhatsApp banner come from /app/bootstrap;
+  // reload it once the number links so they update without a page refresh.
+  // Optional: the card may render outside the /app outlet (tests).
+  const retryBootstrap = useOutletContext<AppBootstrapContext | undefined>()?.retryBootstrap;
+  const retryBootstrapRef = useRef(retryBootstrap);
+  useEffect(() => {
+    retryBootstrapRef.current = retryBootstrap;
+  });
   const pairingRef = useRef(false);
   // Set while the unlink confirmation's request is in flight, so the modal
   // closes only once that request succeeds.
@@ -111,12 +120,18 @@ export function WhatsAppConnectCard({ initial }: { initial: WhatsAppConnectionSt
     return () => window.clearInterval(timer);
   }, [pairing]);
 
+  const prevStatusRef = useRef(status?.status);
   useEffect(() => {
-    if (status?.status === 'connected' && pairingRef.current) {
+    const previous = prevStatusRef.current;
+    prevStatusRef.current = status?.status;
+    if (status?.status !== 'connected' || previous === 'connected') return;
+    // Linked (or relinked) while this card was open: refresh the shell.
+    retryBootstrapRef.current?.();
+    if (pairingRef.current) {
       pairingRef.current = false;
-      shopify.toast.show('WhatsApp linked. Recete will now message your customers from this number.', {
-        duration: 6000,
-      });
+      // Not "Recete will now message your customers": the plan, products or
+      // welcome message may still be missing.
+      shopify.toast.show('WhatsApp linked.', { duration: 6000 });
     }
   }, [status?.status, shopify]);
 

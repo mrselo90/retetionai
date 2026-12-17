@@ -41,7 +41,7 @@ export function buildGroundedPrompt(input: {
     runtimeHint,
   } = input;
 
-  const botName = persona?.bot_name || 'Recete Asistan';
+  const botName = persona?.bot_name || 'Recete';
   let prompt = `You are ${botName}, a professional and helpful customer service assistant for ${merchantName}.\n\n`;
 
   prompt += `IMPORTANT RULES:

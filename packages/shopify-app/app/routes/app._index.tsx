@@ -174,7 +174,8 @@ function SetupOverview({
   // (min of BULK_DRAFT_LIMIT and its product limit), else the most it drafts.
   const draftCount = productDraftLimit ?? BULK_DRAFT_LIMIT;
   // Auto-setup tried the products and found none to draft: most likely an
-  // empty Shopify catalog. It tries again every few minutes.
+  // empty Shopify catalog. It tries again (at most every 10 minutes) when the
+  // merchant next opens the app; there is no products/create webhook.
   const persona = data.settings?.personaSettings;
   const noShopifyProducts =
     progress.hasBilling &&
@@ -185,7 +186,7 @@ function SetupOverview({
   const productsDescription = draftingProducts
     ? `Recete is writing usage instructions for your products: ${bulkDraft!.finished} of ${bulkDraft!.total} done. You can link WhatsApp meanwhile.`
     : noShopifyProducts
-      ? `Recete found no products to draft yet. Add your products in Shopify first; Recete checks again every few minutes and writes instructions for your first ${draftCount}.`
+      ? `Recete found no products to draft yet. Add your products in Shopify first; the next time you open Recete it checks again and writes instructions for your first ${draftCount}.`
       : productsAutomatic
         ? // Only before a plan is approved: the count depends on the plan.
           `Recete writes usage instructions for your first products (up to ${draftCount}, depending on your plan) once you pick a plan. You can review and edit them on the Products page.`
@@ -323,7 +324,7 @@ function SetupOverview({
           <s-paragraph>
             <s-text type="strong">
               {progress.hasWhatsApp
-                ? '🎉 Setup complete — Recete is live! Your customers will now receive a WhatsApp message after delivery.'
+                ? 'Setup complete. Recete is live: your customers will now receive a WhatsApp message after delivery.'
                 : 'Setup complete. Customers start getting messages after delivery once a WhatsApp number is connected.'}
             </s-text>
           </s-paragraph>
@@ -334,7 +335,7 @@ function SetupOverview({
           (App Home composition); afterwards the live summary card. */}
       {setupComplete ? (
         <SectionCard
-          title={progress.hasWhatsApp ? '🎉 Recete is live' : 'Setup complete'}
+          title={progress.hasWhatsApp ? 'Recete is live' : 'Setup complete'}
           subtitle={
             progress.hasWhatsApp
               ? 'Ready to send your first customer message.'
@@ -405,6 +406,13 @@ function SetupOverview({
   );
 }
 
+/** Spoken state of a setup step, for the row's accessible label. */
+function stepStateLabel(step: SetupStep, isNext: boolean) {
+  if (step.status === 'done') return 'completed';
+  if (step.automatic && !step.externalAction) return 'Recete does this for you';
+  return isNext ? 'next step, not completed' : 'not completed';
+}
+
 /**
  * Shopify's Setup guide composition (App Home patterns): progress, then one
  * collapsible row per required step. Status comes from the store's data, not a
@@ -435,6 +443,7 @@ function SetupGuide({
             <s-heading>{heading}</s-heading>
             <s-button
               accessibilityLabel={guideOpen ? 'Collapse setup guide' : 'Expand setup guide'}
+              aria-expanded={guideOpen ? 'true' : 'false'}
               variant="tertiary"
               tone="neutral"
               icon={guideOpen ? 'chevron-up' : 'chevron-down'}
@@ -464,26 +473,26 @@ function SetupGuide({
             return (
               <s-box key={step.id}>
                 {index > 0 ? <s-divider /> : null}
-                <s-grid
-                  gridTemplateColumns="auto 1fr auto"
-                  gap="base"
+                {/* One control per row. Its label carries the step's state (the
+                    icon alone is invisible to screen readers) and whether the
+                    details are open; aria-expanded is set as well. */}
+                <s-clickable
+                  onClick={toggle}
                   padding="small"
-                  alignItems="center"
+                  accessibilityLabel={`${step.title}, ${stepStateLabel(step, step.id === nextId)}. ${
+                    expanded ? 'Hide details' : 'Show details'
+                  }`}
+                  aria-expanded={expanded ? 'true' : 'false'}
                 >
-                  <s-icon
-                    type={done ? 'check-circle-filled' : 'circle-dashed'}
-                    tone={done ? 'success' : 'auto'}
-                  />
-                  <s-clickable onClick={toggle} accessibilityLabel={`${step.title} details`}>
+                  <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+                    <s-icon
+                      type={done ? 'check-circle-filled' : 'circle-dashed'}
+                      tone={done ? 'success' : 'auto'}
+                    />
                     <s-text type={step.id === nextId ? 'strong' : 'generic'}>{step.title}</s-text>
-                  </s-clickable>
-                  <s-button
-                    accessibilityLabel={`Toggle ${step.title} details`}
-                    variant="tertiary"
-                    icon={expanded ? 'chevron-up' : 'chevron-down'}
-                    onClick={toggle}
-                  />
-                </s-grid>
+                    <s-icon type={expanded ? 'chevron-up' : 'chevron-down'} />
+                  </s-grid>
+                </s-clickable>
                 <s-box
                   padding="small"
                   paddingBlockStart="none"

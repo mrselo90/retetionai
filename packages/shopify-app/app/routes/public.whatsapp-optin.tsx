@@ -18,6 +18,28 @@ function readParams(url: URL, body?: Record<string, unknown>) {
   };
 }
 
+/**
+ * The shop's offline Admin client. When it can't be had (app uninstalled, no
+ * offline session, token refresh failed) the extension gets a CORS-readable
+ * 503 instead of an uncaught error it can't read.
+ */
+async function adminFor(shop: string, cors: (response: Response) => Response) {
+  try {
+    const { admin } = await unauthenticated.admin(shop);
+    return { admin, failure: null };
+  } catch (error) {
+    if (error instanceof Response) {
+      console.warn(`[whatsapp-optin] ${shop} has no usable offline session (${error.status})`);
+    } else {
+      console.error(`[whatsapp-optin] ${shop} offline session failed:`, error);
+    }
+    return {
+      admin: null,
+      failure: cors(Response.json({ ok: false, eligible: false, reason: "unavailable" }, { status: 503 })),
+    };
+  }
+}
+
 async function authenticateCheckout(request: Request) {
   try {
     return await authenticate.public.checkout(request);
@@ -33,7 +55,8 @@ async function authenticateCheckout(request: Request) {
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { sessionToken, cors } = await authenticateCheckout(request);
   const shop = shopFromToken(sessionToken.dest);
-  const { admin } = await unauthenticated.admin(shop);
+  const { admin, failure } = await adminFor(shop, cors);
+  if (!admin) return failure;
   const status = await getOptInStatus(admin, readParams(new URL(request.url)));
   // The extension hides itself when not eligible, so this is the only trace of why.
   if (!status.eligible) console.info(`[whatsapp-optin] ${shop} not eligible: ${status.reason}`);
@@ -51,7 +74,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (request.method !== "POST") return cors(new Response(null, { status: 405 }));
 
   const shop = shopFromToken(sessionToken.dest);
-  const { admin } = await unauthenticated.admin(shop);
+  const { admin, failure } = await adminFor(shop, cors);
+  if (!admin) return failure;
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const status = await getOptInStatus(admin, readParams(new URL(request.url), body));
   if (!status.eligible) {
