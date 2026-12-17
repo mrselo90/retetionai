@@ -18,6 +18,7 @@ import {
   withFirstContactAiDisclosure,
   decideAutomatedSend,
   sendWindowStartAtOrAfter,
+  recordFunnelEvent,
 } from '@recete/shared';
 import { trackWorkerJob } from './lib/nrEvents.js';
 import {
@@ -46,6 +47,35 @@ type WorkerLang = MessageLanguage;
 const WORKER_TEMPLATES = SCHEDULED_MESSAGE_TEMPLATES;
 
 /** pickMessageLanguage (@recete/shared) for a merchant. */
+/** Test orders' external ids: "test-..." from the Shopify app, "TEST-..." from the admin test kit. */
+export function isTestOrderId(externalOrderId: string | null | undefined): boolean {
+  return /^test-/i.test(String(externalOrderId || ''));
+}
+
+async function recordFirstCustomerMessage(
+  serviceClient: ReturnType<typeof getSupabaseServiceClient>,
+  merchantId: string,
+  orderId: string | null | undefined,
+  type: string
+): Promise<void> {
+  try {
+    if (orderId) {
+      const { data } = await serviceClient
+        .from('orders')
+        .select('external_order_id')
+        .eq('id', orderId)
+        .eq('merchant_id', merchantId)
+        .maybeSingle();
+      if (isTestOrderId((data as { external_order_id?: string } | null)?.external_order_id)) return;
+    }
+    await recordFunnelEvent(merchantId, 'first_customer_message_sent', {
+      metadata: { source: 'scheduled_message', kind: type },
+    });
+  } catch {
+    // Funnel rows are best effort.
+  }
+}
+
 async function getMessageLanguage(
   serviceClient: ReturnType<typeof getSupabaseServiceClient>,
   merchantId: string,
@@ -733,6 +763,10 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
       // FUTURE: Add analytics event for product scraping completion
 
       logger.info({ type, userId, orderId }, '[Scheduled Message] Message sent successfully');
+
+      // Funnel: the store's first real customer message. Test orders (the
+      // setup's "Send test WhatsApp", the admin test kit) are not customers.
+      void recordFirstCustomerMessage(serviceClient, merchantId, orderId, type);
 
       return {
         success: true,

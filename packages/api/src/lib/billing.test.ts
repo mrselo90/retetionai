@@ -15,6 +15,7 @@ import * as cache from './cache.js';
 // Mock dependencies
 vi.mock('@recete/shared', () => ({
     getSupabaseServiceClient: vi.fn(),
+    recordFunnelEvent: vi.fn(async () => true),
     logger: {
         error: vi.fn(),
     },

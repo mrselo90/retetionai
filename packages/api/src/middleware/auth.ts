@@ -202,6 +202,12 @@ const INTERNAL_MERCHANT_PATHS: Array<string | RegExp> = [
   '/api/integrations/whatsapp/disconnect',
   // The Impact section on the Shopify app's Dashboard.
   '/api/analytics/impact',
+  // The home page's pre-plan preview (routes/preview.ts). Merchant paths, so
+  // internalCall stays false; the routes meter themselves (migration 056).
+  '/api/preview',
+  '/api/preview/drafts',
+  '/api/preview/answer',
+  '/api/preview/test-message',
 ];
 
 function isInternalProductPath(path: string): boolean {

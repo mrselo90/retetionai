@@ -33,6 +33,7 @@ import { startBulkDraft } from './bulkDraft.server';
 import { fetchFullShopifyCatalog } from './productCatalog.server';
 import { BULK_DRAFT_LIMIT } from './productWorkspace';
 import { persistMessagingSetup } from './persistMessagingSetup';
+import { productsBeyondPreview } from './preview';
 
 type AdminGraphql = (query: string) => Promise<Response>;
 
@@ -77,7 +78,11 @@ export function planAutoSetup(
   // One-shot: the first run (auto_setup_at) settles the welcome step, whatever happened.
   const messaging = !persona.auto_setup_at && !messagingSaved;
 
-  const productCount = Math.max(overview.metrics?.totalProducts || 0, overview.products?.length || 0);
+  // Products drafted in the pre-plan preview are a sample, not a set-up catalog.
+  const productCount = productsBeyondPreview(
+    Math.max(overview.metrics?.totalProducts || 0, overview.products?.length || 0),
+    overview.preview?.draftKeys
+  );
   const lastTry = Date.parse(persona.auto_setup_products_tried_at || '');
   const products =
     productCount === 0 &&
@@ -154,14 +159,23 @@ async function startProductDrafts(input: {
   request: Request;
   shop: string;
   planName?: string | null;
+  /** Shopify products drafted in the pre-plan preview: saved already, not drafted again. */
+  previewKeys?: string[];
 }): Promise<boolean> {
   try {
     const limit = await resolveProductDraftLimit(input.shop, input.planName);
     if (limit <= 0) return false;
-    // Capped fetch: productCatalog keeps it out of the full-catalog cache.
+    const previewKeys = new Set(input.previewKeys || []);
+    // Capped fetch: productCatalog keeps it out of the full-catalog cache. The
+    // preview's products count toward the plan's cap.
     const catalog = await fetchFullShopifyCatalog(input.request, { maxProducts: limit });
-    const ids = catalog.products.slice(0, limit).map((product) => product.id);
-    if (!ids.length) return false;
+    const ids = catalog.products
+      .slice(0, limit)
+      .map((product) => product.id)
+      .filter((id) => !previewKeys.has(id))
+      .slice(0, Math.max(0, limit - previewKeys.size));
+    // Everything in reach was drafted in the preview: nothing left to start.
+    if (!ids.length) return previewKeys.size > 0 && catalog.products.length > 0;
     const result = await startBulkDraft({ request: input.request, shopDomain: input.shop, shopifyProductIds: ids });
     if (!result.ok) console.warn('[auto-setup] product drafts not started', result.error);
     return result.ok;
@@ -220,7 +234,12 @@ export async function runAutoSetupIfDue(input: {
 
     let productsStarted = false;
     if (plan.products) {
-      productsStarted = await startProductDrafts({ request: input.request, shop: input.shop, planName: input.planName });
+      productsStarted = await startProductDrafts({
+        request: input.request,
+        shop: input.shop,
+        planName: input.planName,
+        previewKeys: input.overview.preview?.draftKeys,
+      });
       if (productsStarted) {
         await updateMerchantSettings(input.request, {
           persona_settings: { auto_setup_products_at: new Date().toISOString() },

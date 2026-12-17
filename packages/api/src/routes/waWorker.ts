@@ -22,7 +22,12 @@
 
 import { Hono } from 'hono';
 import * as crypto from 'crypto';
-import { getSupabaseServiceClient, logger, WHATSAPP_PROVIDER } from '@recete/shared';
+import {
+  getSupabaseServiceClient,
+  logger,
+  recordFunnelEvent,
+  WHATSAPP_PROVIDER,
+} from '@recete/shared';
 import { addWhatsAppInboundJob } from '../queues.js';
 import { addMessageToConversation, findUserByPhone } from '../lib/conversation.js';
 
@@ -303,6 +308,11 @@ waWorker.post('/events', async (c) => {
           { merchantId: ev.merchantId, status: ev.status, lastError: ev.lastError ?? null },
           'wa-worker: WhatsApp line state changed'
         );
+        if (ev.status === 'connected') {
+          await recordFunnelEvent(ev.merchantId, 'whatsapp_linked', {
+            metadata: { source: 'wa_worker' },
+          });
+        }
         outcome = { status: 200, result: 'logged' };
         break;
       default:

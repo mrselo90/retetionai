@@ -171,6 +171,8 @@ export interface ShopifyMerchantOverview {
     created_at: string;
     delivery_date?: string | null;
   }>;
+  /** Shopify product ids drafted in the pre-plan preview (older API builds omit it). */
+  preview?: { draftKeys: string[] };
 }
 
 export interface MerchantSettingsRecord {
@@ -1089,4 +1091,69 @@ export async function disconnectWhatsApp(request: Request) {
   return (await internalMerchantRequest(request, '/api/integrations/whatsapp/disconnect', {
     method: 'POST',
   })) as WhatsAppConnectionStatus;
+}
+
+// ---------------------------------------------------------------------------
+// Pre-plan preview (packages/api/src/routes/preview.ts)
+// ---------------------------------------------------------------------------
+
+export interface PreviewUsage {
+  draftsUsed: number;
+  draftsLimit: number;
+  draftsLeft: number;
+  questionsUsed: number;
+  questionsLimit: number;
+  questionsLeft: number;
+}
+
+export interface PreviewDraftedProduct {
+  /** Recete product id. */
+  productId: string;
+  /** Shopify product id. */
+  key: string;
+  name: string;
+  usage_instructions: string;
+  recipe_summary: string | null;
+  prevention_tips: string | null;
+  /** The message this product's buyer gets after delivery. */
+  message: string;
+}
+
+export interface PreviewState {
+  usage: PreviewUsage;
+  draftKeys: string[];
+  language: string;
+  drafts: PreviewDraftedProduct[];
+  /** The welcome for an order of all the drafted products. */
+  welcome: string | null;
+  testMessages: { sentToday: number; perDay: number };
+}
+
+export async function fetchPreviewState(request: Request) {
+  return (await internalMerchantRequest(request, '/api/preview')) as PreviewState;
+}
+
+export async function draftPreviewProducts(
+  request: Request,
+  products: Array<{ key: string; title: string; description?: string; productType?: string; vendor?: string }>
+) {
+  return (await internalMerchantRequest(request, '/api/preview/drafts', {
+    method: 'POST',
+    body: JSON.stringify({ products }),
+  })) as { drafts: ProductInstructionDraft[]; usage: PreviewUsage };
+}
+
+export async function askPreviewQuestion(request: Request, productId: string, question: string) {
+  return (await internalMerchantRequest(request, '/api/preview/answer', {
+    method: 'POST',
+    body: JSON.stringify({ product_id: productId, question }),
+  })) as { answer: string; usage: PreviewUsage };
+}
+
+/** The welcome message for one product, to the store's own linked WhatsApp number. */
+export async function sendOwnerTestMessage(request: Request, productId?: string | null) {
+  return (await internalMerchantRequest(request, '/api/preview/test-message', {
+    method: 'POST',
+    body: JSON.stringify(productId ? { product_id: productId } : {}),
+  })) as { ok: boolean; productName: string | null; sentToday: number; perDay: number };
 }
