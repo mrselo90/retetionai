@@ -35,6 +35,8 @@ export interface WhatsAppSendResponse {
   retryable?: boolean;
   rateLimited?: boolean;
   retryAfterMs?: number;
+  /** The store's line is not connected right now (wa-worker 409). */
+  notConnected?: boolean;
   errorCode?: string;
   httpStatus?: number;
   failureCategory?: 'rate_limit' | 'temporary' | 'permanent';
@@ -168,7 +170,7 @@ export function classifyWorkerFailure(error: unknown): WhatsAppSendResponse {
     case 409:
       // Not connected. Often a reconnect in progress, sometimes an unlinked
       // phone; a few retries cover the first, the task fails for the second.
-      return { ...common, retryable: true, failureCategory: 'temporary' };
+      return { ...common, retryable: true, notConnected: true, failureCategory: 'temporary' };
     default:
       // 0 (worker down), 5xx: a restart or a WhatsApp hiccup.
       return { ...common, retryable: true, failureCategory: 'temporary' };

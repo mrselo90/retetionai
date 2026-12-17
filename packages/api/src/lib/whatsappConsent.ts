@@ -84,6 +84,11 @@ export function decideConsentUpdate(
   const storedIsLegacy = !current?.consent_source || current.consent_source === 'legacy';
 
   if (!current) return patch;
+  const customerOptedOut = stored === 'opt_out' && current.consent_source === 'whatsapp_reply';
+  if (incoming.status === 'pending' && incoming.source === 'merchant_manual') {
+    // A merchant may reset consent to "unknown", but not a customer's STOP.
+    return customerOptedOut || stored === 'pending' ? null : patch;
+  }
   if (incoming.status === 'pending') {
     // Legacy values were derived from email/SMS consent, not WhatsApp: a real
     // Shopify answer of "never subscribed" replaces them.
@@ -93,6 +98,10 @@ export function decideConsentUpdate(
     return current.consent_source === incoming.source ? null : patch;
   }
   if (incoming.status === 'opt_out') return patch;
+
+  // The customer's own opt-out (a STOP reply, or asking the assistant to stop)
+  // is theirs to undo: a merchant's manual opt-in never overrides it.
+  if (customerOptedOut && incoming.source === 'merchant_manual') return null;
 
   // incoming opt_in over a stored opt_out or pending
   if (stored === 'opt_out' && !storedIsLegacy) {

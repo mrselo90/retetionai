@@ -104,7 +104,7 @@ describe('a STOP takes effect on every path', () => {
     inbound('please never message me again');
     vi.mocked(generateAIResponse).mockResolvedValue({ intent: 'opt_out', response: 'Done.' } as never);
     vi.mocked(sendTrackedWhatsAppMessage).mockResolvedValue({ success: false, error: 'bridge down' } as never);
-    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'failed_ai_send' });
+    expect(await processWhatsAppInboundEvent('in1')).toMatchObject({ result: 'failed_ai_send' });
     expect(recordCustomerOptOut).toHaveBeenCalledWith(expect.anything(), {
       merchantId: 'm1',
       userId: 'u1',

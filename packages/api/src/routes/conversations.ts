@@ -397,12 +397,21 @@ conversations.post('/:id/reply', async (c) => {
     // Verify conversation belongs to merchant's user
     const { data: user, error: userError } = await serviceClient
       .from('users')
-      .select('id, phone, merchant_id')
+      .select('id, phone, merchant_id, consent_status')
       .eq('id', conversation.user_id)
       .single();
 
     if (userError || !user || user.merchant_id !== merchantId) {
       return c.json({ error: 'Unauthorized' }, 403);
+    }
+
+    // A customer who opted out (replied STOP, or asked the assistant to stop)
+    // gets nothing more from this line, a typed reply included.
+    if (user.consent_status === 'opt_out') {
+      return c.json(
+        { error: 'Customer has opted out of WhatsApp messages', code: 'customer_opted_out' },
+        409
+      );
     }
 
     // Nothing is mutated until the send succeeds.

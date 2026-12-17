@@ -32,6 +32,8 @@ export interface SendTrackedWhatsAppMessageResult {
   providerMessageId?: string;
   error?: string;
   alreadySent?: boolean;
+  /** The failure may clear on its own (line reconnecting, worker restart). */
+  retryable?: boolean;
 }
 
 type OutboxRow = {
@@ -121,6 +123,7 @@ export async function sendTrackedWhatsAppMessage(
           success: direct.success,
           providerMessageId: direct.messageId,
           error: direct.error,
+          retryable: direct.success ? undefined : direct.retryable,
         };
       }
       if ((insertError as any).code === '23505') {
@@ -189,6 +192,7 @@ export async function sendTrackedWhatsAppMessage(
       success: false,
       outboxId,
       error: errorText,
+      retryable: sendResult.retryable,
     };
   }
 

@@ -9,6 +9,7 @@ import { scheduleMessage } from '../queues.js';
 // Mock dependencies
 vi.mock('@recete/shared', () => ({
   getSupabaseServiceClient: vi.fn(),
+  automatedSendTime: (d: Date) => d,
   logger: {
     info: vi.fn(),
     error: vi.fn(),
@@ -89,6 +90,24 @@ describe('processNormalizedEvent - Consent Gate', () => {
         to: baseEvent.customer.phone,
       }),
       expect.stringContaining('welcome-')
+    );
+  });
+
+  it('sends the welcome to the normalized E.164 number, not the raw Shopify value', async () => {
+    mockSupabase.single
+      .mockResolvedValueOnce({ data: { id: 'user_123' }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'order_123' }, error: null })
+      .mockResolvedValueOnce({ data: { consent_status: 'opt_in' }, error: null });
+
+    await processNormalizedEvent({
+      ...baseEvent,
+      customer: { ...baseEvent.customer, phone: '0532 123 45 67' },
+      consent_status: 'opt_in',
+    } as any);
+
+    expect(scheduleMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'welcome', to: '+905321234567' }),
+      'welcome-order_123'
     );
   });
 
@@ -217,3 +236,39 @@ describe('processNormalizedEvent - delivery timing', () => {
   });
 });
 
+
+describe('processNormalizedEvent - concurrent first orders', () => {
+  it('reuses the row of the insert that won instead of failing on the unique index', async () => {
+    vi.clearAllMocks();
+    const mockSupabase: any = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [] }),
+      single: vi.fn(),
+      maybeSingle: vi.fn(),
+      insert: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+    };
+    (getSupabaseServiceClient as any).mockReturnValue(mockSupabase);
+    mockSupabase.single
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } }) // hash lookup: none yet
+      .mockResolvedValueOnce({ data: null, error: { code: '23505', message: 'duplicate key' } }) // insert lost the race
+      .mockResolvedValueOnce({ data: null, error: null }) // order lookup: none
+      .mockResolvedValueOnce({ data: { id: 'order_1' }, error: null }); // order insert
+    mockSupabase.maybeSingle.mockResolvedValueOnce({ data: { id: 'user_winner' }, error: null });
+
+    const result = await processNormalizedEvent({
+      merchant_id: 'merchant_123',
+      source: 'manual',
+      event_type: 'order_created',
+      occurred_at: new Date().toISOString(),
+      external_order_id: 'order_1',
+      customer: { phone: '0532 123 45 67', name: 'New Customer' },
+      order: { status: 'created' },
+      items: [],
+    } as any);
+
+    expect(result.userId).toBe('user_winner');
+  });
+});

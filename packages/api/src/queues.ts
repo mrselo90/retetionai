@@ -84,6 +84,42 @@ function getWhatsAppInboundQueue() {
 }
 
 /**
+ * How long an API request waits for Redis to accept a job. The BullMQ
+ * connection queues commands while Redis is down and retries them forever
+ * (maxRetriesPerRequest: null, which BullMQ requires), so without a bound a
+ * Redis outage hangs every request that enqueues something. Callers get an
+ * error instead and use their own fallback (webhooks answer 5xx and are
+ * redelivered; scheduled tasks are reconciled later).
+ */
+export const QUEUE_ADD_TIMEOUT_MS = 3_000;
+
+export class QueueAddTimeoutError extends Error {
+  constructor(queueName: string, timeoutMs: number) {
+    super(`Queue ${queueName} did not accept the job within ${timeoutMs}ms (Redis unavailable?)`);
+    this.name = 'QueueAddTimeoutError';
+  }
+}
+
+export async function withQueueTimeout<T>(
+  queueName: string,
+  add: Promise<T>,
+  timeoutMs: number = QUEUE_ADD_TIMEOUT_MS
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new QueueAddTimeoutError(queueName, timeoutMs)), timeoutMs);
+  });
+  try {
+    return await Promise.race([add, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    // The add may still land after we gave up; it must not surface as an
+    // unhandled rejection either way.
+    add.catch(() => undefined);
+  }
+}
+
+/**
  * Retry and retention for scheduled messages. A transient WhatsApp bridge error
  * must not lose the message, so retry with backoff (the worker marks the task
  * failed only on the last attempt). Job data carries the decrypted phone
@@ -120,23 +156,25 @@ export async function scheduleMessage(data: ScheduledMessageJobData, stableJobId
     opts.jobId = stableJobId;
   }
 
-  return await getScheduledMessagesQueue().add(jobName, data, opts);
+  return await withQueueTimeout(
+    QUEUE_NAMES.SCHEDULED_MESSAGES,
+    getScheduledMessagesQueue().add(jobName, data, opts)
+  );
 }
 
 /**
  * Add a scrape job to the queue
  */
 export async function addScrapeJob(data: ScrapeJobData) {
-  return await getScrapeJobsQueue().add(
-    `scrape-${data.productId}`,
-    data,
-    {
+  return await withQueueTimeout(
+    QUEUE_NAMES.SCRAPE_JOBS,
+    getScrapeJobsQueue().add(`scrape-${data.productId}`, data, {
       attempts: 5,
       backoff: {
         type: 'exponential',
         delay: 5000,
       },
-    }
+    })
   );
 }
 
@@ -144,27 +182,28 @@ export async function addScrapeJob(data: ScrapeJobData) {
  * Add an analytics event to the queue
  */
 export async function addAnalyticsEvent(data: AnalyticsJobData) {
-  return await getAnalyticsQueue().add(
-    `analytics-${data.eventType}-${Date.now()}`,
-    data,
-    {
+  return await withQueueTimeout(
+    QUEUE_NAMES.ANALYTICS,
+    getAnalyticsQueue().add(`analytics-${data.eventType}-${Date.now()}`, data, {
       attempts: 2,
       removeOnComplete: {
         age: 24 * 3600, // Keep for 24 hours
         count: 500,
       },
-    }
+    })
   );
 }
 
 /**
  * Add a commerce event processing job (processed after `delayMs` when given)
  */
-export async function addCommerceEventJob(data: CommerceEventJobData, options: { delayMs?: number } = {}) {
-  return await getCommerceEventsQueue().add(
-    `commerce-event-${data.externalEventId}`,
-    data,
-    {
+export async function addCommerceEventJob(
+  data: CommerceEventJobData,
+  options: { delayMs?: number } = {}
+) {
+  return await withQueueTimeout(
+    COMMERCE_EVENTS_QUEUE,
+    getCommerceEventsQueue().add(`commerce-event-${data.externalEventId}`, data, {
       jobId: data.externalEventId,
       // A later check, e.g. the delivery fallback (deliveryTiming.ts).
       ...(options.delayMs ? { delay: options.delayMs } : {}),
@@ -180,15 +219,14 @@ export async function addCommerceEventJob(data: CommerceEventJobData, options: {
       removeOnFail: {
         age: 7 * 24 * 3600,
       },
-    }
+    })
   );
 }
 
 export async function addGdprJob(data: GdprJobData) {
-  return await getGdprJobsQueue().add(
-    `gdpr-job-${data.gdprJobId}`,
-    data,
-    {
+  return await withQueueTimeout(
+    QUEUE_NAMES.GDPR_JOBS,
+    getGdprJobsQueue().add(`gdpr-job-${data.gdprJobId}`, data, {
       jobId: data.gdprJobId,
       attempts: 5,
       backoff: {
@@ -202,7 +240,7 @@ export async function addGdprJob(data: GdprJobData) {
       removeOnFail: {
         age: 30 * 24 * 3600,
       },
-    }
+    })
   );
 }
 
@@ -210,12 +248,18 @@ export async function addGdprJob(data: GdprJobData) {
  * Add WhatsApp inbound event processing job
  */
 export async function addWhatsAppInboundJob(data: WhatsAppInboundJobData) {
-  return await getWhatsAppInboundQueue().add(
-    `whatsapp-inbound-${data.inboundEventId}`,
-    data,
-    {
+  return await withQueueTimeout(
+    QUEUE_NAMES.WHATSAPP_INBOUND,
+    getWhatsAppInboundQueue().add(`whatsapp-inbound-${data.inboundEventId}`, data, {
       jobId: data.inboundEventId,
-      attempts: 1,
+      // A customer's message must not be lost to one failed send: the
+      // processor answers 5xx on a retryable failure and is idempotent on
+      // replay (whatsappInboundProcessor.ts), so retry with backoff.
+      attempts: 4,
+      backoff: {
+        type: 'exponential',
+        delay: 30_000,
+      },
       removeOnComplete: {
         age: 24 * 3600,
         count: 2000,
@@ -223,7 +267,7 @@ export async function addWhatsAppInboundJob(data: WhatsAppInboundJobData) {
       removeOnFail: {
         age: 7 * 24 * 3600,
       },
-    }
+    })
   );
 }
 
@@ -231,7 +275,14 @@ export async function addWhatsAppInboundJob(data: WhatsAppInboundJobData) {
  * Get health stats for all queues
  */
 export async function getQueueStats() {
-  const [scheduledMsgCounts, scrapeJobsCounts, analyticsCounts, commerceEventCounts, gdprJobsCounts, whatsappInboundCounts] = await Promise.all([
+  const [
+    scheduledMsgCounts,
+    scrapeJobsCounts,
+    analyticsCounts,
+    commerceEventCounts,
+    gdprJobsCounts,
+    whatsappInboundCounts,
+  ] = await Promise.all([
     getScheduledMessagesQueue().getJobCounts(),
     getScrapeJobsQueue().getJobCounts(),
     getAnalyticsQueue().getJobCounts(),

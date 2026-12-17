@@ -34,6 +34,10 @@ whatsapp.post('/inbound-events/:id/process', authMiddleware, async (c) => {
 
   try {
     const result = await processWhatsAppInboundEvent(inboundEventId, merchantId);
+    if (result.retry) {
+      // The queue retries the job with backoff; a replay never answers twice.
+      return c.json({ ok: false, result, retry: true }, 503);
+    }
     return c.json({ ok: true, result }, 200);
   } catch (error) {
     logger.error({ error, inboundEventId, merchantId }, 'Failed to process inbound event');

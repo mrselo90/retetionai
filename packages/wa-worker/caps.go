@@ -105,6 +105,45 @@ func untilUTCMidnight(now time.Time) time.Duration {
 	return next.Sub(now)
 }
 
+// Quiet hours for business-initiated messages, mirroring DEFAULT_SEND_WINDOW
+// in @recete/shared (sendWindow.ts): 09:00-20:00 in Turkey. Deferring a capped
+// send to UTC midnight put it on the customer's phone at 03:00.
+const (
+	sendWindowStartHour = 9
+	sendWindowEndHour   = 20
+)
+
+// sendWindowLoc is Europe/Istanbul. The binary embeds the tz database
+// (time/tzdata in main.go); the fixed +03:00 fallback is the same thing, as
+// Turkey has no DST.
+var sendWindowLoc = func() *time.Location {
+	if loc, err := time.LoadLocation("Europe/Istanbul"); err == nil {
+		return loc
+	}
+	return time.FixedZone("+03", 3*60*60)
+}()
+
+// sendWindowAtOrAfter is t when it falls inside the send window, otherwise
+// the next moment the window opens.
+func sendWindowAtOrAfter(t time.Time) time.Time {
+	local := t.In(sendWindowLoc)
+	switch {
+	case local.Hour() < sendWindowStartHour:
+		return time.Date(local.Year(), local.Month(), local.Day(), sendWindowStartHour, 0, 0, 0, sendWindowLoc)
+	case local.Hour() >= sendWindowEndHour:
+		return time.Date(local.Year(), local.Month(), local.Day()+1, sendWindowStartHour, 0, 0, 0, sendWindowLoc)
+	default:
+		return t
+	}
+}
+
+// capRetryAfter is how long a capped send should wait: until the allowance
+// resets, and then until the send window opens.
+func capRetryAfter(now time.Time) time.Duration {
+	reset := now.Add(untilUTCMidnight(now.UTC()))
+	return sendWindowAtOrAfter(reset).Sub(now)
+}
+
 // Recent inbound chats, for telling replies from outreach.
 var (
 	inboundMu   sync.Mutex

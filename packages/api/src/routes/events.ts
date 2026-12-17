@@ -6,7 +6,13 @@
 import { Context, Hono, Next } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { getSupabaseServiceClient, logger } from '@recete/shared';
-import { processExternalEvents, processNormalizedEvent } from '../lib/orderProcessor.js';
+import {
+  claimExternalEvent,
+  processExternalEvents,
+  processNormalizedEvent,
+  releaseExternalEventClaim,
+} from '../lib/orderProcessor.js';
+import { requeueScheduledTask } from '../lib/messageScheduler.js';
 import { matchesAnySecret } from '../lib/safeCompare.js';
 
 const events = new Hono();
@@ -102,22 +108,34 @@ events.post('/process', requireInternalSecretOrSuperAdmin, async (c) => {
  * POST /api/events/:id/process
  */
 events.post('/:id/process', requireInternalSecretOrSuperAdmin, async (c) => {
+  const eventId = c.req.param('id') ?? '';
+  // merchantId is always a real tenant ID after requireInternalSecretOrSuperAdmin
+  const resolvedMerchantId = c.get('merchantId') as string;
+  const supabase = getSupabaseServiceClient();
+  let claimed = false;
   try {
-    const eventId = c.req.param('id');
-    // merchantId is always a real tenant ID after requireInternalSecretOrSuperAdmin
-    const resolvedMerchantId = c.get('merchantId') as string;
-    const supabase = getSupabaseServiceClient();
-
     // Always scope by merchant_id to prevent cross-tenant access
     const { data: eventRow, error } = await supabase
       .from('external_events')
-      .select('id, merchant_id, payload')
+      .select('id, merchant_id, payload, processed_at')
       .eq('id', eventId)
       .eq('merchant_id', resolvedMerchantId)
       .single();
 
     if (error || !eventRow?.payload) {
       return c.json({ error: 'Event not found' }, 404);
+    }
+
+    // A redelivered job for an event already applied: nothing to do.
+    if (eventRow.processed_at) {
+      return c.json({ message: 'Event already processed', eventId: eventRow.id, alreadyProcessed: true });
+    }
+
+    // Another worker (or the batch processor) holds it. 409 makes the queue
+    // retry; by then it is processed, or its claim was released on failure.
+    claimed = await claimExternalEvent(supabase, eventRow.id, resolvedMerchantId);
+    if (!claimed) {
+      return c.json({ error: 'Event is being processed', eventId: eventRow.id }, 409);
     }
 
     await processNormalizedEvent(eventRow.payload as any);
@@ -140,9 +158,29 @@ events.post('/:id/process', requireInternalSecretOrSuperAdmin, async (c) => {
       merchantId: eventRow.merchant_id,
     });
   } catch (error) {
+    if (claimed) await releaseExternalEventClaim(supabase, eventId, resolvedMerchantId);
+    logger.error({ error, eventId }, 'Failed to process external event');
     return c.json({
       error: 'Internal server error',
     }, 500);
+  }
+});
+
+/**
+ * Re-add the queue job of a scheduled task whose job is missing. Called by the
+ * workers' reconciler (packages/workers, sweepers.ts), which can't decrypt the
+ * customer's phone itself.
+ * POST /api/events/scheduled-tasks/:id/requeue
+ */
+events.post('/scheduled-tasks/:id/requeue', requireInternalSecretOrSuperAdmin, async (c) => {
+  const taskId = c.req.param('id') ?? '';
+  const merchantId = c.get('merchantId') as string;
+  try {
+    const result = await requeueScheduledTask(taskId, merchantId);
+    return c.json(result, result.reason === 'not_found' ? 404 : 200);
+  } catch (error) {
+    logger.error({ error, taskId, merchantId }, 'Failed to requeue scheduled task');
+    return c.json({ error: 'Internal server error' }, 500);
   }
 });
 

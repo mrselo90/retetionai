@@ -24,7 +24,25 @@ const DLQ_QUEUE_NAME = 'dead-letter';
 
 const connection = getRedisClient();
 
-export const deadLetterQueue = new Queue(DLQ_QUEUE_NAME, { connection });
+export const deadLetterQueue = new Queue(DLQ_QUEUE_NAME, {
+  connection,
+  defaultJobOptions: {
+    // Dead letters are for a person to look at, not forever.
+    removeOnComplete: { age: 30 * 24 * 3600 },
+    removeOnFail: { age: 30 * 24 * 3600 },
+  },
+});
+
+/**
+ * One dead letter per failed job. QueueEvents can deliver 'failed' more than
+ * once (reconnects, several listeners); the id makes the second add a no-op.
+ * BullMQ refuses ids with a single ':', hence '-'.
+ */
+export function deadLetterJobId(queueName: string, jobId: string): string {
+  return `${queueName}-${jobId}`;
+}
+
+const queueEventListeners: QueueEvents[] = [];
 
 const defaultQueueOptions: QueueOptions = {
   connection,
@@ -184,7 +202,10 @@ export function setupDeadLetterForwarding() {
   ];
 
   for (const { name, queue } of queues) {
-    const events = new QueueEvents(name, { connection });
+    // QueueEvents blocks on XREAD, so it needs its own connection, not the
+    // shared one.
+    const events = new QueueEvents(name, { connection: connection.duplicate() });
+    queueEventListeners.push(events);
 
     events.on('failed', async ({ jobId, failedReason }) => {
       // Fetch the job to read attemptsMade — only forward to DLQ when retries are exhausted.
@@ -204,13 +225,21 @@ export function setupDeadLetterForwarding() {
       }
 
       try {
-        await deadLetterQueue.add('failed-job', {
-          originalQueue: name,
-          originalJobId: jobId,
-          failedReason,
-          attemptsMade,
-          failedAt: new Date().toISOString(),
-        });
+        await deadLetterQueue.add(
+          'failed-job',
+          {
+            originalQueue: name,
+            originalJobId: jobId,
+            failedReason,
+            attemptsMade,
+            failedAt: new Date().toISOString(),
+          },
+          {
+            jobId: deadLetterJobId(name, jobId),
+            removeOnComplete: { age: 30 * 24 * 3600 },
+            removeOnFail: { age: 30 * 24 * 3600 },
+          }
+        );
         logger.warn({ queue: name, jobId, failedReason, attemptsMade }, 'Job exhausted retries — moved to dead-letter queue');
       } catch (dlqError) {
         logger.error({ queue: name, jobId, error: dlqError }, 'Failed to forward job to DLQ');
@@ -230,6 +259,7 @@ export function getAllQueues() {
  * Close all queues (graceful shutdown)
  */
 export async function closeAllQueues() {
+  await Promise.all(queueEventListeners.splice(0).map((events) => events.close()));
   await Promise.all([
     scheduledMessagesQueue.close(),
     scrapeJobsQueue.close(),

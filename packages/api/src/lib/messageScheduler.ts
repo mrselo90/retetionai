@@ -3,7 +3,12 @@
  * Schedule WhatsApp messages for post-purchase care
  */
 
-import { getSupabaseServiceClient } from '@recete/shared';
+import {
+  automatedSendTime,
+  getSupabaseServiceClient,
+  MAX_SEND_BACKDATE_MS,
+  STALE_SEND_CUTOFF_MS,
+} from '@recete/shared';
 import { scheduleMessage } from '../queues.js';
 import { decryptPhone } from './encryption.js';
 import type { ScheduledMessageJobData } from '@recete/shared';
@@ -15,6 +20,22 @@ export interface ScheduleMessageOptions {
   messageType: 'welcome' | 'checkin_t3' | 'checkin_t14' | 'upsell';
   scheduledFor: Date;
   messageTemplate?: string;
+}
+
+/**
+ * The BullMQ job id of a scheduled message. Stable, so webhook replays and the
+ * reconciler (requeueScheduledTask) can't create a second job for the same
+ * message.
+ */
+export function scheduledTaskJobId(input: {
+  messageType: string;
+  orderId?: string | null;
+  userId: string;
+  executeAt: Date;
+}): string {
+  return input.orderId
+    ? `${input.messageType}-${input.orderId}`
+    : `${input.messageType}-${input.userId}-${input.executeAt.getTime()}`;
 }
 
 /**
@@ -57,6 +78,33 @@ export async function scheduleUserMessage(
   // Decrypt phone
   const phoneNumber = decryptPhone(user.phone);
 
+  // A check-in whose time is already more than a day gone (the delivery was
+  // reported late, or backdated) is recorded as skipped: sending every missed
+  // check-in at once is a burst of stale messages, not care.
+  const now = new Date();
+  if (now.getTime() - options.scheduledFor.getTime() > MAX_SEND_BACKDATE_MS) {
+    const { data: skipped, error: skipError } = await serviceClient
+      .from('scheduled_tasks')
+      .insert({
+        merchant_id: options.merchantId,
+        user_id: options.userId,
+        order_id: options.orderId || null,
+        task_type: options.messageType,
+        execute_at: options.scheduledFor.toISOString(),
+        status: 'skipped',
+        status_reason: 'backdated',
+      })
+      .select('id')
+      .single();
+    if (skipError || !skipped) {
+      throw new Error(`Failed to record skipped task: ${skipError?.message}`);
+    }
+    return { taskId: skipped.id, jobId: 'skipped_backdated' };
+  }
+
+  // Automated messages wait for the daytime send window (sendWindow.ts).
+  const executeAt = automatedSendTime(options.scheduledFor, now);
+
   // Create scheduled task in database
   const { data: task, error: taskError } = await serviceClient
     .from('scheduled_tasks')
@@ -65,7 +113,7 @@ export async function scheduleUserMessage(
       user_id: options.userId,
       order_id: options.orderId || null,
       task_type: options.messageType,
-      execute_at: options.scheduledFor.toISOString(),
+      execute_at: executeAt.toISOString(),
       status: 'pending',
     })
     .select('id')
@@ -75,26 +123,128 @@ export async function scheduleUserMessage(
     throw new Error(`Failed to create scheduled task: ${taskError?.message}`);
   }
 
-  // Stable jobId prevents duplicate BullMQ jobs for the same order + type
-  const stableJobId = options.orderId
-    ? `${options.messageType}-${options.orderId}`
-    : `${options.messageType}-${options.userId}-${options.scheduledFor.getTime()}`;
-
-  // Add to BullMQ queue
-  const job = await scheduleMessage({
-    type: options.messageType,
-    userId: options.userId,
+  const stableJobId = scheduledTaskJobId({
+    messageType: options.messageType,
     orderId: options.orderId,
-    merchantId: options.merchantId,
-    to: phoneNumber,
-    message: options.messageTemplate || '',
-    scheduledFor: options.scheduledFor.toISOString(),
-  }, stableJobId);
+    userId: options.userId,
+    executeAt,
+  });
+
+  // Add to BullMQ queue. The row is written first; if the queue is down, the
+  // row is marked failed with status_reason 'enqueue_failed' instead of staying
+  // 'pending' with no job behind it (which blocked rescheduling forever). The
+  // workers' reconciler picks those rows up again once Redis is back.
+  let job: { id?: string | null };
+  try {
+    job = await scheduleMessage({
+      type: options.messageType,
+      userId: options.userId,
+      orderId: options.orderId,
+      merchantId: options.merchantId,
+      to: phoneNumber,
+      message: options.messageTemplate || '',
+      scheduledFor: executeAt.toISOString(),
+    }, stableJobId);
+  } catch (enqueueError) {
+    await serviceClient
+      .from('scheduled_tasks')
+      .update({ status: 'failed', status_reason: 'enqueue_failed' })
+      .eq('id', task.id);
+    throw enqueueError;
+  }
 
   return {
     taskId: task.id,
     jobId: String(job.id),
   };
+}
+
+/**
+ * Re-add the BullMQ job of a scheduled task whose job is missing (the enqueue
+ * failed, or Redis lost it). Called by the workers' reconciler through
+ * POST /api/events/scheduled-tasks/:id/requeue; the job id is the same stable
+ * id, so a job that does exist is never duplicated.
+ */
+export async function requeueScheduledTask(
+  taskId: string,
+  merchantId: string
+): Promise<{ requeued: boolean; reason?: string }> {
+  const serviceClient = getSupabaseServiceClient();
+  const { data: task, error } = await serviceClient
+    .from('scheduled_tasks')
+    .select('id, user_id, order_id, task_type, execute_at, status, status_reason, created_at')
+    .eq('id', taskId)
+    .eq('merchant_id', merchantId)
+    .maybeSingle();
+  if (error) throw new Error(`Failed to load scheduled task: ${error.message}`);
+  if (!task) return { requeued: false, reason: 'not_found' };
+
+  const revivable =
+    task.status === 'pending' ||
+    (task.status === 'failed' && task.status_reason === 'enqueue_failed');
+  if (!revivable) return { requeued: false, reason: `status_${task.status}` };
+  // Only order check-ins: a manual message's custom text is not stored.
+  if (!task.order_id) return { requeued: false, reason: 'no_order' };
+
+  // Another row for the same order and type already covers it.
+  if (task.status === 'failed') {
+    const { data: other } = await serviceClient
+      .from('scheduled_tasks')
+      .select('id')
+      .eq('order_id', task.order_id)
+      .eq('merchant_id', merchantId)
+      .eq('task_type', task.task_type)
+      .in('status', ['pending', 'completed'])
+      .limit(1)
+      .maybeSingle();
+    if (other) return { requeued: false, reason: 'superseded' };
+  }
+
+  const executeAt = new Date(task.execute_at);
+  if (Date.now() - executeAt.getTime() > STALE_SEND_CUTOFF_MS) {
+    await serviceClient
+      .from('scheduled_tasks')
+      .update({ status: 'skipped', status_reason: 'stale' })
+      .eq('id', task.id);
+    return { requeued: false, reason: 'stale' };
+  }
+
+  const { data: user } = await serviceClient
+    .from('users')
+    .select('phone')
+    .eq('id', task.user_id)
+    .eq('merchant_id', merchantId)
+    .maybeSingle();
+  if (!user?.phone) return { requeued: false, reason: 'user_missing' };
+
+  await scheduleMessage(
+    {
+      type: task.task_type as ScheduledMessageJobData['type'],
+      userId: task.user_id,
+      orderId: task.order_id,
+      merchantId,
+      to: decryptPhone(user.phone),
+      message: '',
+      // Its original time: the worker defers it into the send window and
+      // judges staleness from this.
+      scheduledFor: executeAt.toISOString(),
+      // Judge staleness from when it was first scheduled, not from now.
+      originallyQueuedAt: task.created_at ?? undefined,
+    },
+    scheduledTaskJobId({
+      messageType: task.task_type,
+      orderId: task.order_id,
+      userId: task.user_id,
+      executeAt,
+    })
+  );
+  if (task.status !== 'pending') {
+    await serviceClient
+      .from('scheduled_tasks')
+      .update({ status: 'pending', status_reason: null })
+      .eq('id', task.id);
+  }
+  return { requeued: true };
 }
 
 /**

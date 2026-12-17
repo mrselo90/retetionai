@@ -9,9 +9,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"regexp"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
+	_ "time/tzdata" // Europe/Istanbul for the send window, whatever the image ships
 
 	_ "github.com/lib/pq"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -243,8 +247,9 @@ func main() {
 			if err := reserveSend(ctx, body.MerchantID); err != nil {
 				if errors.Is(err, errCapReached) {
 					writeJSON(w, 429, map[string]any{
-						"error":        "daily_cap_reached",
-						"retryAfterMs": untilUTCMidnight(time.Now().UTC()).Milliseconds(),
+						"error": "daily_cap_reached",
+						// After the reset, and only once the quiet hours are over.
+						"retryAfterMs": capRetryAfter(time.Now()).Milliseconds(),
 					})
 					return
 				}
@@ -325,8 +330,16 @@ func main() {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 
-	go mgr.Restore(ctx)
-	go replayLoop(ctx)
+	// Background loops stop with runCtx; requests and deliveries in flight
+	// get a bounded grace period instead (see shutdown below).
+	runCtx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
+	var loops sync.WaitGroup
+	loops.Add(3)
+	go func() { defer loops.Done(); mgr.Restore(runCtx) }()
+	go func() { defer loops.Done(); replayLoop(runCtx) }()
+	go func() { defer loops.Done(); mgr.RecoverLoop(runCtx) }()
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -336,9 +349,50 @@ func main() {
 		// seconds each. Cutting the response after WhatsApp accepted a message
 		// would make the caller retry a message that already went out.
 	}
-	slog.Info("wa-worker listening", "addr", addr)
-	if err := srv.ListenAndServe(); err != nil {
-		slog.Error("http server", "err", err)
-		os.Exit(1)
+	serveErr := make(chan error, 1)
+	go func() {
+		slog.Info("wa-worker listening", "addr", addr)
+		serveErr <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("http server", "err", err)
+			os.Exit(1)
+		}
+	case <-runCtx.Done():
+		shutdown(srv, &loops)
 	}
+}
+
+// shutdown stops taking requests, lets sends in flight finish, disconnects
+// every line (credentials and status rows untouched: the next process
+// restores them), and waits for event deliveries to land or be parked.
+// A deploy used to kill the process mid-send and mid-delivery.
+//
+// The budget fits PM2's kill_timeout for this app (10s, ecosystem.config.cjs):
+// 5s for requests, 3s for deliveries, 1s for the loops.
+func shutdown(srv *http.Server, loops *sync.WaitGroup) {
+	slog.Info("shutting down")
+	httpCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(httpCtx); err != nil {
+		slog.Warn("http shutdown", "err", err)
+	}
+	mgr.Shutdown()
+	if !waitForwards(3 * time.Second) {
+		slog.Error("shutdown: event deliveries still in flight; they may be lost")
+	}
+	loopsDone := make(chan struct{})
+	go func() { loops.Wait(); close(loopsDone) }()
+	select {
+	case <-loopsDone:
+	case <-time.After(1 * time.Second):
+		slog.Warn("shutdown: background loops did not stop in time")
+	}
+	if db != nil {
+		_ = db.Close()
+	}
+	slog.Info("shut down")
 }

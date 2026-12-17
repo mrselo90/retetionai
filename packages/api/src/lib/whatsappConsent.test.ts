@@ -47,6 +47,19 @@ describe('decideConsentUpdate', () => {
     const optIn = { consent_status: 'opt_in', consent_source: 'thank_you_page', consent_updated_at: at('2026-10-22T00:00:00Z') };
     expect(decideConsentUpdate(optIn, { status: 'opt_out', source: 'shopify', updatedAt: at('2026-10-01T00:00:00Z') })?.consent_status).toBe('opt_out');
   });
+
+  it("never lets a merchant's manual opt-in undo the customer's own STOP", () => {
+    const stopped = { consent_status: 'opt_out', consent_source: 'whatsapp_reply', consent_updated_at: at('2026-10-20T10:00:00Z') };
+    expect(decideConsentUpdate(stopped, { status: 'opt_in', source: 'merchant_manual', updatedAt: at('2026-12-17T10:00:00Z') })).toBeNull();
+    expect(decideConsentUpdate(stopped, { status: 'pending', source: 'merchant_manual', updatedAt: at('2026-12-17T10:00:00Z') })).toBeNull();
+  });
+
+  it('lets a merchant opt in a customer they had opted out themselves', () => {
+    const merchantOut = { consent_status: 'opt_out', consent_source: 'merchant_manual', consent_updated_at: at('2026-10-20T10:00:00Z') };
+    expect(
+      decideConsentUpdate(merchantOut, { status: 'opt_in', source: 'merchant_manual', updatedAt: at('2026-12-17T10:00:00Z') })
+    ).toMatchObject({ consent_status: 'opt_in' });
+  });
 });
 
 describe('decisionForPhone', () => {

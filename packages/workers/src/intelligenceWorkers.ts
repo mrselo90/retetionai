@@ -1,31 +1,49 @@
 /**
  * Intelligence Workers
- * RFM Analysis, Churn Prediction, Product Recommendations, Abandoned Cart, Feedback
+ * RFM Analysis, Churn Prediction, Product Recommendations (cron jobs).
+ *
+ * The abandoned-cart and feedback-request workers were removed (2026-12-17):
+ * nothing produced their jobs, and both would have messaged the customer's
+ * ENCRYPTED phone column with no consent or quiet-hours gate. Rebuild them on
+ * the scheduled-messages path if those features come back.
+ *
+ * Every query pages with .range() (PostgREST caps a response at 1000 rows, so a
+ * bigger store was silently cut off) and a Supabase error fails the job
+ * instead of being read as "no rows".
  */
 
 import { Worker } from 'bullmq';
 import { getRedisClient, getSupabaseServiceClient, logger, QUEUE_NAMES } from '@recete/shared';
-import { sendWhatsAppMessage, getEffectiveWhatsAppCredentials } from './lib/whatsapp.js';
 
 const connection = getRedisClient();
 
-function buildSendFailureError(sendResult: {
-  error?: string;
-  provider?: string;
-  httpStatus?: number;
-  errorCode?: string;
-  failureCategory?: string;
-  retryAfterMs?: number;
-}): Error {
-  const details = [
-    sendResult.provider ? `provider=${sendResult.provider}` : null,
-    sendResult.httpStatus ? `status=${sendResult.httpStatus}` : null,
-    sendResult.errorCode ? `code=${sendResult.errorCode}` : null,
-    sendResult.failureCategory ? `category=${sendResult.failureCategory}` : null,
-    sendResult.retryAfterMs ? `retryAfterMs=${sendResult.retryAfterMs}` : null,
-  ].filter(Boolean).join(' ');
+const PAGE_SIZE = 1000;
 
-  return new Error([sendResult.error || 'Failed to send message', details].filter(Boolean).join(' | '));
+type QueryResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+/** Read every row of a query, a page at a time. `page` must order by a unique key. */
+async function fetchAll<T>(label: string, page: (from: number, to: number) => QueryResult<T>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`${label}: ${error.message}`);
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) return rows;
+  }
+}
+
+async function targetMerchantIds(merchantId: string | undefined): Promise<string[]> {
+  if (merchantId) return [merchantId];
+  const supabase = getSupabaseServiceClient();
+  const merchants = await fetchAll<{ id: string }>('list merchants', (from, to) =>
+    supabase.from('merchants').select('id').order('id').range(from, to)
+  );
+  return merchants.map((m) => m.id);
+}
+
+function throwOnError(label: string, result: { error: { message: string } | null }) {
+  if (result.error) throw new Error(`${label}: ${result.error.message}`);
 }
 
 // ────────────────────────────────────────────────────────
@@ -38,38 +56,38 @@ export const rfmWorker = new Worker(
     logger.info({ merchantId }, '[RFM] Starting analysis');
     const supabase = getSupabaseServiceClient();
 
-    // Get all merchants or a specific one
-    let merchantIds: string[] = [];
-    if (merchantId) {
-      merchantIds = [merchantId];
-    } else {
-      const { data } = await supabase.from('merchants').select('id');
-      merchantIds = (data || []).map((m: any) => m.id);
-    }
+    for (const mId of await targetMerchantIds(merchantId)) {
+      const users = await fetchAll<{ id: string }>('RFM users', (from, to) =>
+        supabase.from('users').select('id').eq('merchant_id', mId).order('id').range(from, to)
+      );
+      if (users.length === 0) continue;
 
-    for (const mId of merchantIds) {
-      const { data: users } = await supabase
-        .from('users')
-        .select('id')
-        .eq('merchant_id', mId);
-
-      if (!users || users.length === 0) continue;
-
-      for (const user of users) {
-        // Get orders for this user
-        const { data: orders } = await supabase
+      // All of the merchant's orders at once, grouped by customer (was one
+      // query per customer).
+      const orders = await fetchAll<{ id: string; user_id: string; created_at: string }>('RFM orders', (from, to) =>
+        supabase
           .from('orders')
-          .select('id, created_at, status')
-          .eq('user_id', user.id)
+          .select('id, user_id, created_at')
           .eq('merchant_id', mId)
-          .order('created_at', { ascending: false });
+          .order('id')
+          .range(from, to)
+      );
+      const byUser = new Map<string, { count: number; last: number }>();
+      for (const o of orders) {
+        const t = new Date(o.created_at).getTime();
+        const entry = byUser.get(o.user_id) ?? { count: 0, last: 0 };
+        entry.count++;
+        if (t > entry.last) entry.last = t;
+        byUser.set(o.user_id, entry);
+      }
 
-        const orderCount = orders?.length || 0;
-        const now = Date.now();
+      const now = Date.now();
+      for (const user of users) {
+        const stats = byUser.get(user.id);
+        const orderCount = stats?.count ?? 0;
 
         // Recency: days since last order
-        const lastOrderDate = orders?.[0]?.created_at ? new Date(orders[0].created_at).getTime() : 0;
-        const recencyDays = lastOrderDate ? Math.floor((now - lastOrderDate) / (1000 * 60 * 60 * 24)) : 999;
+        const recencyDays = stats?.last ? Math.floor((now - stats.last) / (1000 * 60 * 60 * 24)) : 999;
 
         // Frequency: total order count
         const frequency = orderCount;
@@ -92,13 +110,16 @@ export const rfmWorker = new Worker(
         else if (total <= 3) segment = 'lost';
         else segment = 'new';
 
-        await supabase
-          .from('users')
-          .update({
-            rfm_score: { recency: recencyScore, frequency: frequencyScore, monetary: monetaryScore },
-            segment,
-          })
-          .eq('id', user.id);
+        throwOnError(
+          'RFM update',
+          await supabase
+            .from('users')
+            .update({
+              rfm_score: { recency: recencyScore, frequency: frequencyScore, monetary: monetaryScore },
+              segment,
+            })
+            .eq('id', user.id)
+        );
       }
 
       logger.info({ merchantId: mId, usersProcessed: users.length }, '[RFM] Merchant analysis complete');
@@ -118,48 +139,47 @@ export const churnWorker = new Worker(
     const { merchantId } = job.data as { merchantId?: string };
     logger.info({ merchantId }, '[Churn] Starting prediction');
     const supabase = getSupabaseServiceClient();
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-    let merchantIds: string[] = [];
-    if (merchantId) {
-      merchantIds = [merchantId];
-    } else {
-      const { data } = await supabase.from('merchants').select('id');
-      merchantIds = (data || []).map((m: any) => m.id);
-    }
-
-    for (const mId of merchantIds) {
-      const { data: users } = await supabase
-        .from('users')
-        .select('id, rfm_score, segment')
-        .eq('merchant_id', mId);
-
-      if (!users || users.length === 0) continue;
+    for (const mId of await targetMerchantIds(merchantId)) {
+      const users = await fetchAll<{ id: string; rfm_score: unknown }>('Churn users', (from, to) =>
+        supabase.from('users').select('id, rfm_score').eq('merchant_id', mId).order('id').range(from, to)
+      );
+      if (users.length === 0) continue;
 
       for (const user of users) {
-        const rfm = (user.rfm_score as any) || { recency: 1, frequency: 1, monetary: 1 };
+        const rfm = (user.rfm_score as { recency?: number; frequency?: number } | null) || {
+          recency: 1,
+          frequency: 1,
+        };
 
         // Get recent conversation activity
-        const { count: recentConvs } = await supabase
+        const recent = await supabase
           .from('conversations')
           .select('*', { count: 'exact', head: true })
           .eq('user_id', user.id)
-          .gte('updated_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString());
+          .gte('updated_at', since);
+        throwOnError('Churn conversations', recent);
+        const recentConvs = recent.count ?? 0;
 
         // Simple logistic-style churn scoring
         // Low recency + low frequency + no recent conversations = high churn
-        const recencyWeight = (5 - (rfm.recency || 1)) * 0.4;  // Higher when recency is bad
+        const recencyWeight = (5 - (rfm.recency || 1)) * 0.4; // Higher when recency is bad
         const frequencyWeight = (5 - (rfm.frequency || 1)) * 0.3;
-        const engagementWeight = (recentConvs || 0) > 0 ? 0 : 0.3;
+        const engagementWeight = recentConvs > 0 ? 0 : 0.3;
 
         const churnProbability = Math.min(Math.max(recencyWeight + frequencyWeight + engagementWeight, 0), 1);
 
-        await supabase
-          .from('users')
-          .update({
-            churn_probability: Math.round(churnProbability * 10000) / 10000,
-            churn_scored_at: new Date().toISOString(),
-          })
-          .eq('id', user.id);
+        throwOnError(
+          'Churn update',
+          await supabase
+            .from('users')
+            .update({
+              churn_probability: Math.round(churnProbability * 10000) / 10000,
+              churn_scored_at: new Date().toISOString(),
+            })
+            .eq('id', user.id)
+        );
       }
 
       logger.info({ merchantId: mId }, '[Churn] Prediction complete');
@@ -173,6 +193,8 @@ export const churnWorker = new Worker(
 // ────────────────────────────────────────────────────────
 // 3. Product Recommendations Worker (weekly cron)
 // ────────────────────────────────────────────────────────
+const UPSERT_CHUNK = 500;
+
 export const recommendationsWorker = new Worker(
   QUEUE_NAMES.PRODUCT_RECOMMENDATIONS,
   async (job) => {
@@ -180,70 +202,53 @@ export const recommendationsWorker = new Worker(
     logger.info({ merchantId }, '[Recommendations] Starting calculation');
     const supabase = getSupabaseServiceClient();
 
-    let merchantIds: string[] = [];
-    if (merchantId) {
-      merchantIds = [merchantId];
-    } else {
-      const { data } = await supabase.from('merchants').select('id');
-      merchantIds = (data || []).map((m: any) => m.id);
-    }
-
-    for (const mId of merchantIds) {
-      // Get all orders with products (via order_items or order metadata)
-      // Since we don't have order_items, use orders + products linked through conversations
-      const { data: orders } = await supabase
+    for (const mId of await targetMerchantIds(merchantId)) {
+      const { count: orderCount, error: orderCountError } = await supabase
         .from('orders')
-        .select('id, user_id')
+        .select('id', { count: 'exact', head: true })
         .eq('merchant_id', mId);
+      if (orderCountError) throw new Error(`Recommendations orders: ${orderCountError.message}`);
+      if ((orderCount ?? 0) < 2) continue;
 
-      if (!orders || orders.length < 2) continue;
+      const products = await fetchAll<{ id: string }>('Recommendations products', (from, to) =>
+        supabase.from('products').select('id').eq('merchant_id', mId).order('id').range(from, to)
+      );
+      if (products.length < 2) continue;
 
-      // Build co-purchase matrix: which users bought which products?
-      // Using conversations linked to orders to find product associations
-      const { data: convs } = await supabase
-        .from('conversations')
-        .select('user_id, order_id')
-        .in('user_id', orders.map((o: any) => o.user_id));
-
-      // Group orders by user
-      const userOrders = new Map<string, string[]>();
-      (orders || []).forEach((o: any) => {
-        if (!userOrders.has(o.user_id)) userOrders.set(o.user_id, []);
-        userOrders.get(o.user_id)!.push(o.id);
-      });
-
-      // Get products for this merchant
-      const { data: products } = await supabase
-        .from('products')
-        .select('id')
-        .eq('merchant_id', mId);
-
-      if (!products || products.length < 2) continue;
-
-      // Simple co-occurrence: if users who interacted with product A also interacted with product B
-      // For now, recommend all products to each other with equal score
-      const productIds = products.map((p: any) => p.id);
-
-      // Clear old recommendations
-      await supabase
-        .from('product_recommendations')
-        .delete()
-        .eq('merchant_id', mId);
-
-      // Insert basic recommendations (each product recommends others)
+      // Simple co-occurrence: for now every product recommends the others
+      // with an equal score.
+      const productIds = products.map((p) => p.id);
+      const runStartedAt = new Date().toISOString();
+      const rows: Array<Record<string, unknown>> = [];
       for (let i = 0; i < productIds.length; i++) {
         for (let j = 0; j < productIds.length; j++) {
           if (i === j) continue;
-          await supabase.from('product_recommendations').upsert({
+          rows.push({
             merchant_id: mId,
             product_id: productIds[i],
             recommended_product_id: productIds[j],
             score: 1.0 / productIds.length,
             reason: 'co_purchase',
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'merchant_id,product_id,recommended_product_id' });
+            updated_at: runStartedAt,
+          });
         }
       }
+
+      // Write the new set first, then drop only what it no longer contains.
+      // Deleting first left the store with no recommendations at all when a
+      // later insert failed.
+      for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
+        throwOnError(
+          'Recommendations upsert',
+          await supabase
+            .from('product_recommendations')
+            .upsert(rows.slice(i, i + UPSERT_CHUNK), { onConflict: 'merchant_id,product_id,recommended_product_id' })
+        );
+      }
+      throwOnError(
+        'Recommendations prune',
+        await supabase.from('product_recommendations').delete().eq('merchant_id', mId).lt('updated_at', runStartedAt)
+      );
 
       logger.info({ merchantId: mId, products: productIds.length }, '[Recommendations] Complete');
     }
@@ -254,175 +259,14 @@ export const recommendationsWorker = new Worker(
 );
 
 // ────────────────────────────────────────────────────────
-// 4. Abandoned Cart Worker
-// ────────────────────────────────────────────────────────
-export const abandonedCartWorker = new Worker(
-  QUEUE_NAMES.ABANDONED_CART,
-  async (job) => {
-    const { cartId, merchantId } = job.data as { cartId: string; merchantId: string };
-    logger.info({ cartId, merchantId }, '[AbandonedCart] Processing reminder');
-    const supabase = getSupabaseServiceClient();
-
-    // Get cart
-    const { data: cart } = await supabase
-      .from('abandoned_carts')
-      .select('*')
-      .eq('id', cartId)
-      .eq('merchant_id', merchantId)
-      .single();
-
-    if (!cart || cart.status !== 'abandoned') {
-      return { success: false, reason: 'Cart not found or not abandoned' };
-    }
-
-    // Get user phone
-    if (!cart.user_id) {
-      return { success: false, reason: 'No user linked to cart' };
-    }
-
-    const { data: user } = await supabase
-      .from('users')
-      .select('phone')
-      .eq('id', cart.user_id)
-      .single();
-
-    if (!user?.phone) {
-      return { success: false, reason: 'User phone not found' };
-    }
-
-    const credentials = await getEffectiveWhatsAppCredentials(merchantId);
-    if (!credentials) {
-      return { success: false, reason: 'WhatsApp not configured' };
-    }
-
-    // Build reminder message
-    const cartData = cart.cart_data as any;
-    const items = cartData?.line_items || cartData?.items || [];
-    const itemNames = items.map((i: any) => i.title || i.name || 'Ürün').slice(0, 3).join(', ');
-    const recoveryUrl = cart.recovery_url || '';
-
-    const message = `Merhaba! Sepetinizde ürünler kaldı: ${itemNames}. Siparişinizi tamamlamak ister misiniz?${recoveryUrl ? `\n\n${recoveryUrl}` : ''}`;
-
-    // Decrypt phone
-    // Phone is stored encrypted; workers use raw phone as fallback
-    const phone = user.phone;
-
-    const result = await sendWhatsAppMessage(
-      { to: phone, text: message, preview_url: true },
-      credentials
-    );
-
-    if (!result.success) {
-      if (result.retryable) {
-        throw buildSendFailureError(result);
-      }
-      logger.warn({ cartId, merchantId, provider: result.provider, status: result.httpStatus, code: result.errorCode }, '[AbandonedCart] Permanent WhatsApp send failure');
-      return { success: false, reason: result.error || 'Permanent WhatsApp send failure' };
-    }
-
-    // Update cart status
-    await supabase
-      .from('abandoned_carts')
-      .update({
-        status: 'reminder_sent',
-        reminder_sent_at: new Date().toISOString(),
-      })
-      .eq('id', cartId);
-
-    logger.info({ cartId, success: result.success }, '[AbandonedCart] Reminder sent');
-    return { success: result.success };
-  },
-  { connection, concurrency: 3 }
-);
-
-// ────────────────────────────────────────────────────────
-// 5. Feedback Request Worker
-// ────────────────────────────────────────────────────────
-export const feedbackWorker = new Worker(
-  QUEUE_NAMES.FEEDBACK_REQUEST,
-  async (job) => {
-    const { feedbackId, merchantId } = job.data as { feedbackId: string; merchantId: string };
-    logger.info({ feedbackId, merchantId }, '[Feedback] Sending request');
-    const supabase = getSupabaseServiceClient();
-
-    const { data: feedback } = await supabase
-      .from('feedback_requests')
-      .select('*')
-      .eq('id', feedbackId)
-      .single();
-
-    if (!feedback || feedback.status !== 'pending') {
-      return { success: false, reason: 'Feedback not found or not pending' };
-    }
-
-    const { data: user } = await supabase
-      .from('users')
-      .select('phone')
-      .eq('id', feedback.user_id)
-      .single();
-
-    if (!user?.phone) {
-      return { success: false, reason: 'User phone not found' };
-    }
-
-    const credentials = await getEffectiveWhatsAppCredentials(merchantId);
-    if (!credentials) {
-      return { success: false, reason: 'WhatsApp not configured' };
-    }
-
-    const message = feedback.type === 'nps'
-      ? 'Hizmetimizi 1-10 arasında nasıl değerlendirirsiniz? (1: Çok kötü, 10: Mükemmel)'
-      : `Ürünümüzden memnun kaldıysanız, yorum bırakır mısınız? 🙏${feedback.review_link ? `\n${feedback.review_link}` : ''}`;
-
-    const phone = user.phone;
-
-    const result = await sendWhatsAppMessage(
-      { to: phone, text: message },
-      credentials
-    );
-
-    if (!result.success) {
-      if (result.retryable) {
-        throw buildSendFailureError(result);
-      }
-      logger.warn({ feedbackId, merchantId, provider: result.provider, status: result.httpStatus, code: result.errorCode }, '[Feedback] Permanent WhatsApp send failure');
-      await supabase
-        .from('feedback_requests')
-        .update({
-          status: 'failed',
-        })
-        .eq('id', feedbackId);
-      return { success: false, reason: result.error || 'Permanent WhatsApp send failure' };
-    }
-
-    await supabase
-      .from('feedback_requests')
-      .update({
-        status: 'sent',
-        sent_at: new Date().toISOString(),
-      })
-      .eq('id', feedbackId);
-
-    return { success: result.success };
-  },
-  { connection, concurrency: 3 }
-);
-
-// ────────────────────────────────────────────────────────
 // Lifecycle
 // ────────────────────────────────────────────────────────
 export function getAllIntelligenceWorkers() {
-  return [rfmWorker, churnWorker, recommendationsWorker, abandonedCartWorker, feedbackWorker];
+  return [rfmWorker, churnWorker, recommendationsWorker];
 }
 
 export async function closeAllIntelligenceWorkers() {
-  await Promise.all([
-    rfmWorker.close(),
-    churnWorker.close(),
-    recommendationsWorker.close(),
-    abandonedCartWorker.close(),
-    feedbackWorker.close(),
-  ]);
+  await Promise.all([rfmWorker.close(), churnWorker.close(), recommendationsWorker.close()]);
 }
 
 // Error/completion logging
@@ -430,8 +274,6 @@ for (const [name, worker] of Object.entries({
   RFM: rfmWorker,
   Churn: churnWorker,
   Recommendations: recommendationsWorker,
-  AbandonedCart: abandonedCartWorker,
-  Feedback: feedbackWorker,
 })) {
   worker.on('completed', (job) => logger.info({ jobId: job.id }, `[${name}] Job completed`));
   worker.on('failed', (job, err) => logger.error(err instanceof Error ? err : new Error(String(err)), `[${name}] Job ${job?.id} failed`));
