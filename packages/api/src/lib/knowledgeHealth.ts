@@ -171,9 +171,13 @@ export async function buildProductKnowledgeHealthMap(
       .eq('merchant_id', merchantId)
       .eq('is_active', true)
       .in('product_id', productIds),
+    // The multilingual index is what answers are retrieved from; the legacy
+    // knowledge_chunks table is only a fallback, so counting it could report a
+    // product as indexed while retrieval found nothing for it.
     serviceClient
-      .from('knowledge_chunks')
+      .from('knowledge_chunks_i18n')
       .select('product_id')
+      .eq('shop_id', merchantId)
       .in('product_id', productIds),
   ]);
 

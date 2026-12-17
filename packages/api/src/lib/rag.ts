@@ -77,9 +77,11 @@ export function formatRAGResultsForLLM(results: RAGResult[]): string {
       const section = result.sectionType ? `Section: ${result.sectionType}` : '';
       const url = result.productUrl ? `Source: ${result.productUrl}` : '';
       const metaLines = [section, url].filter(Boolean).join('\n');
+      // No similarity score here. Results are already ordered by relevance, and
+      // keyword-only matches carry similarity 0, which printed as "0.0%" and
+      // invited the model to discount exactly the evidence it needed.
       return `[${index + 1}] ${result.productName}
-${metaLines ? `${metaLines}\n` : ''}${result.chunkText}
-Similarity: ${(result.similarity * 100).toFixed(1)}%`;
+${metaLines ? `${metaLines}\n` : ''}${result.chunkText}`;
     })
     .join('\n\n---\n\n');
 

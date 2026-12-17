@@ -24,6 +24,8 @@ export class TranslationService {
       'You translate e-commerce product content into a target language and return strict JSON only.',
       'Do not translate brand names, SKU, model numbers, measurements (cm/mm/kg/ml), numbers, URLs, emails, or code blocks.',
       'Preserve HTML tags in description_html and translate only text nodes.',
+      'Keep markers such as [SECTION:INGREDIENTS] and [LANG:en] exactly as they are; they are not text.',
+      'Do not translate INCI ingredient names (for example Aqua, Glycerin, Niacinamide, Sodium Hyaluronate); they are an international standard.',
       'In specs_json, preserve keys; translate values only.',
       'Return exactly this JSON shape: {"title":"","description_html":"","specs_json":{},"faq_json":[]}',
     ].join(' ');

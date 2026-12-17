@@ -33,6 +33,14 @@ describe('planStructuredFactAnswer', () => {
 
     expect(planned?.queryType).toBe('ingredient_presence');
     expect(planned?.answer).toContain('do not see retinol');
+    // Not backed by a fact: a miss in an LLM-extracted list must not override
+    // retrieved chunks (shouldUseDeterministicAnswer).
+    expect(planned?.usedFactKeys).toEqual([]);
+  });
+
+  it('keeps a found ingredient backed by its fact keys', () => {
+    const planned = planStructuredFactAnswer('Does this contain fragrance?', 'en', [snapshot]);
+    expect(planned?.usedFactKeys).toEqual(['ingredients', 'active_ingredients']);
   });
 });
 
