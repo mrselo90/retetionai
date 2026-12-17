@@ -69,6 +69,20 @@ export function MessageBubble({
   );
 }
 
+function previewUsageTotal(state: PreviewState): number {
+  return (state.usage.draftsUsed ?? 0) + (state.usage.questionsUsed ?? 0) + (state.testMessages?.sentToday ?? 0);
+}
+
+/** The most recent of several preview snapshots (see PreviewCard). */
+export function newestPreview(candidates: Array<PreviewState | null | undefined>): PreviewState | null {
+  let best: PreviewState | null = null;
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (!best || previewUsageTotal(candidate) > previewUsageTotal(best)) best = candidate;
+  }
+  return best;
+}
+
 /**
  * Before a plan: the message Recete would send for a few of the store's own
  * products, and answers to questions the merchant asks like a customer. The
@@ -91,19 +105,16 @@ export function PreviewCard({ fallback }: { fallback: ReactNode }) {
     // Once, on mount.
   }, []);
 
-  // The newest preview state: whichever of the load and the actions answered last.
+  // The newest preview state of the load and the two actions. Each action
+  // spends allowance, so the snapshot with the most usage is the newest; on a
+  // tie the first listed (the load) is used. A refunded failure can make an
+  // older snapshot look newest, which at worst shows one count too many.
   const loaded = loader.data && loader.data.ok ? loader.data.preview : null;
-  const [latest, setLatest] = useState<PreviewState | null>(null);
-  useEffect(() => {
-    if (loaded) setLatest(loaded);
-  }, [loaded]);
-  useEffect(() => {
-    if (generator.data?.preview) setLatest(generator.data.preview);
-  }, [generator.data]);
-  useEffect(() => {
-    if (asker.data?.preview) setLatest(asker.data.preview);
-  }, [asker.data]);
-  const preview: PreviewState | null = latest ?? loaded;
+  const preview: PreviewState | null = newestPreview([
+    loaded,
+    generator.data?.preview ?? null,
+    asker.data?.preview ?? null,
+  ]);
 
   const generating = generator.state !== 'idle';
   const drafts = preview?.drafts ?? [];
@@ -127,12 +138,13 @@ export function PreviewCard({ fallback }: { fallback: ReactNode }) {
 
   const selected = drafts.find((d) => d.productId === selectedId) ?? drafts[0] ?? null;
 
-  // Keep the exchange shown once the answer arrives.
+  // Keep the exchange shown once the answer arrives. Recorded while rendering
+  // when the result changes (React's "adjust state on a prop change" pattern),
+  // not in an effect, which would render twice.
   const askResult = asker.data;
-  const lastAnswerKey = useRef<unknown>(null);
-  useEffect(() => {
-    if (!askResult || askResult === lastAnswerKey.current) return;
-    lastAnswerKey.current = askResult;
+  const [recordedAnswer, setRecordedAnswer] = useState<unknown>(null);
+  if (askResult && askResult !== recordedAnswer) {
+    setRecordedAnswer(askResult);
     if (askResult.ok && askResult.answer && askResult.question && askResult.productId) {
       setExchanges((list) => [
         ...list,
@@ -144,7 +156,7 @@ export function PreviewCard({ fallback }: { fallback: ReactNode }) {
       ]);
       setQuestion('');
     }
-  }, [askResult]);
+  }
 
   useActionToast(
     generator.data?.ok && (generator.data.preview?.drafts.length ?? 0) > 0
