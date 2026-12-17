@@ -82,9 +82,9 @@ describe('UnifiedRetrievalService', () => {
         };
       }
 
-      // Lexical retrieval runs concurrently with the dense query. When the i18n
-      // index itself is failing its keyword counterpart is not trusted either,
-      // so the legacy fallback should win regardless of what this returns.
+      // Lexical retrieval runs concurrently with the dense query. Here it finds
+      // nothing, so the legacy table gets its turn. (When it does find chunks,
+      // they are served instead: see the next test.)
       if (fn === 'match_knowledge_chunks_i18n_lexical') {
         return { data: [], error: null };
       }
@@ -133,5 +133,62 @@ describe('UnifiedRetrievalService', () => {
     expect(calledFns).toContain('match_knowledge_chunks_i18n');
     expect(calledFns).toContain('match_knowledge_chunks');
     expect(result.servedFrom).toBe('legacy');
+  });
+
+  it('serves keyword matches when the dense query errors, instead of dropping them', async () => {
+    // Production for months: the dense function lacked p_embedding_model and
+    // failed every call (PGRST202), and the keyword rows were thrown away.
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === 'match_knowledge_chunks_i18n') {
+        return { data: null, error: { message: 'Could not find the function', code: 'PGRST202' } };
+      }
+      if (fn === 'match_knowledge_chunks_i18n_lexical') {
+        return {
+          data: [
+            {
+              id: 'lex-1',
+              product_id: 'p1',
+              language_code: 'hu',
+              chunk_text: 'Naponta kétszer, tiszta bőrre.',
+              chunk_index: 0,
+              chunk_type: 'usage',
+              section_type: 'usage',
+            },
+          ],
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    });
+
+    (getSupabaseServiceClient as any).mockReturnValue({
+      rpc,
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        in: vi.fn(async () => ({
+          data: [{ id: 'p1', name: 'Prod 1', url: 'https://example.com/p1' }],
+          error: null,
+        })),
+      })),
+    });
+
+    const service = new UnifiedRetrievalService(
+      { getOrCreate: vi.fn(async () => ({ default_source_lang: 'hu', enabled_langs: ['hu'] })) } as any,
+      { translateText: vi.fn() } as any,
+    );
+
+    const result = await service.retrieve({
+      merchantId: 'm1',
+      question: 'Hányszor használjam naponta?',
+      userLang: 'hu',
+      productIds: ['p1'],
+    });
+
+    expect(result.servedFrom).toBe('i18n');
+    expect(result.results.map((r) => r.chunkId)).toEqual(['lex-1']);
+    expect(result.results[0]?.productName).toBe('Prod 1');
+    const calledFns = rpc.mock.calls.map(([fn]) => fn);
+    expect(calledFns).not.toContain('match_knowledge_chunks');
   });
 });

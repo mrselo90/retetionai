@@ -398,7 +398,19 @@ export async function queryKnowledgeBaseI18n(
   const lexicalResults = await lexicalPromise;
 
   if (error) {
-    logger.warn({ error: error.message, merchantId }, 'i18n chunk index query failed, trying legacy fallback');
+    // Error, not warn: in production this fired on every question for months
+    // (the DB function lacked p_embedding_model, see migration 050) and nobody
+    // noticed, because the answer still came out of facts and instructions.
+    logger.error(
+      { error: error.message, code: (error as { code?: string }).code, merchantId, lexicalCount: lexicalResults.length },
+      'i18n dense chunk query failed',
+    );
+  }
+
+  // A failed dense query no longer throws the keyword channel away: when the
+  // lexical search found chunks, they are served on their own below. Only with
+  // nothing from either channel does the legacy table get a turn.
+  if (error && lexicalResults.length === 0) {
     const legacyRaw = await queryLegacyKnowledgeBase({
       merchantId, queryEmbedding, productIds, topK: dbMatchCount, similarityThreshold,
     }, backend);
@@ -412,7 +424,7 @@ export async function queryKnowledgeBaseI18n(
     };
   }
 
-  const rawRows = Array.isArray(rows) ? rows as any[] : [];
+  const rawRows = !error && Array.isArray(rows) ? rows as any[] : [];
   // Only fall back to the legacy table when BOTH channels came up empty.
   if (rawRows.length === 0 && lexicalResults.length === 0) {
     const legacyRaw = await queryLegacyKnowledgeBase({
