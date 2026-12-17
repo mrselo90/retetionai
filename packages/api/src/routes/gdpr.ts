@@ -5,15 +5,10 @@
 
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { exportMerchantData, exportUserData } from '../lib/dataExport.js';
 import { processShopifyGdprJob, type ShopifyGdprJobType } from '../lib/shopifyGdprJobs.js';
-import {
-  softDeleteMerchantData,
-  permanentlyDeleteMerchantData,
-  softDeleteUserData,
-  permanentlyDeleteUserData,
-} from '../lib/dataDeletion.js';
+import { permanentlyDeleteMerchantData, permanentlyDeleteUserData } from '../lib/dataDeletion.js';
 import { validateBody, validateParams } from '../middleware/validation.js';
 import { logPersonalDataAccess } from '../lib/personalDataAudit.js';
 import { z } from 'zod';
@@ -278,39 +273,59 @@ gdpr.get('/users/:userId/export', validateParams(userIdSchema), async (c) => {
 });
 
 /**
- * Request merchant data deletion (soft delete with 30-day grace period)
+ * Delete merchant data
  * DELETE /api/gdpr/delete
+ *
+ * Always permanent. The old non-permanent branch wrote a `deleted_at` column
+ * that no migration creates and that nothing ever purged, so the "scheduled"
+ * deletion either failed or never happened. `permanent: false` is still
+ * accepted and answered with the same fields as before (the dates are now the
+ * deletion time), so existing clients keep working.
  */
 const deleteRequestSchema = z.object({
   confirm: z.boolean().refine((v) => v === true, {
     message: 'Deletion must be confirmed',
   }),
-  permanent: z.boolean().default(false), // If true, delete immediately (no grace period)
+  permanent: z.boolean().default(false),
 });
 
 gdpr.delete('/delete', validateBody(deleteRequestSchema) as any, async (c) => {
   try {
     const merchantId = c.get('merchantId') as string;
+    const authMethod = c.get('authMethod') as 'jwt' | 'shopify' | 'internal' | undefined;
     const { permanent } = c.get('validatedBody') as { confirm: true; permanent: boolean };
 
+    await permanentlyDeleteMerchantData(merchantId);
+
+    // The dashboard account (auth user id = merchant id for web sign-ups) holds
+    // the login email. Best effort: a Shopify-created merchant has none.
+    if (authMethod === 'jwt') {
+      try {
+        const { error } = await getSupabaseServiceClient().auth.admin.deleteUser(merchantId);
+        if (error) logger.warn({ merchantId, status: error.status }, 'GDPR delete: auth user not deleted');
+      } catch (authError) {
+        logger.warn({ merchantId, err: authError }, 'GDPR delete: auth user not deleted');
+      }
+    }
+
+    logger.info({ merchantId, authMethod }, 'GDPR delete: merchant data permanently deleted');
+
     if (permanent) {
-      // Permanently delete immediately
-      await permanentlyDeleteMerchantData(merchantId);
       return c.json({
         message: 'Data permanently deleted',
         warning: 'This action is irreversible',
       });
-    } else {
-      // Soft delete with grace period
-      const result = await softDeleteMerchantData(merchantId);
-      return c.json({
-        message: 'Data deletion scheduled',
-        ...result,
-        note: 'Your data will be permanently deleted after 30 days. Contact support to cancel.',
-      });
     }
+    const deletedAt = new Date().toISOString();
+    return c.json({
+      message: 'Data permanently deleted',
+      deleted: true,
+      deletion_scheduled_at: deletedAt,
+      permanent_deletion_at: deletedAt,
+      warning: 'This action is irreversible',
+    });
   } catch (error) {
-    console.error('Data deletion error:', error);
+    logger.error({ err: error }, 'Data deletion error');
     return c.json(
       {
         error: 'Failed to delete data',
@@ -321,8 +336,10 @@ gdpr.delete('/delete', validateBody(deleteRequestSchema) as any, async (c) => {
 });
 
 /**
- * Request user data deletion
+ * Delete one end user's data
  * DELETE /api/gdpr/users/:userId/delete
+ *
+ * Always permanent (see DELETE /api/gdpr/delete).
  */
 const userDeleteRequestSchema = z.object({
   confirm: z.literal(true),
@@ -353,22 +370,29 @@ gdpr.delete(
         return c.json({ error: 'User not found or access denied' }, 404);
       }
 
+      await permanentlyDeleteUserData(userId, merchantId);
+
+      logger.info(
+        { merchantId, authMethod, targetUserId: userId },
+        'GDPR delete: user data permanently deleted'
+      );
+
       if (permanent) {
-        await permanentlyDeleteUserData(userId);
         return c.json({
           message: 'User data permanently deleted',
           warning: 'This action is irreversible',
         });
-      } else {
-        const result = await softDeleteUserData(userId);
-        return c.json({
-          message: 'User data deletion scheduled',
-          ...result,
-          note: 'Data will be permanently deleted after 30 days.',
-        });
       }
+      const deletedAt = new Date().toISOString();
+      return c.json({
+        message: 'User data permanently deleted',
+        deleted: true,
+        deletion_scheduled_at: deletedAt,
+        permanent_deletion_at: deletedAt,
+        warning: 'This action is irreversible',
+      });
     } catch (error) {
-      console.error('User data deletion error:', error);
+      logger.error({ err: error }, 'User data deletion error');
       return c.json(
         {
           error: 'Failed to delete user data',

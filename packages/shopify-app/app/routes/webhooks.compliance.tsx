@@ -1,6 +1,8 @@
 import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { forwardWebhookToPlatform } from "../platform.server";
+import db from "../db.server";
+import { redactShopLocalData } from "../lib/shopRedact.server";
 
 function getComplianceForwardPath(topic: string) {
   switch (topic) {
@@ -30,7 +32,20 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   console.log(`Received ${topic} webhook for ${shop}`);
+  // Forward first: if it fails this throws, Shopify redelivers, and the local
+  // rows are still there for the next attempt.
   await forwardWebhookToPlatform(forwardRequest, getComplianceForwardPath(topic));
+
+  if (topic === "SHOP_REDACT") {
+    // The platform deletes its copy; this deletes the shell's own (shop row,
+    // usage, receipts, product map, bulk jobs, sessions). Idempotent.
+    try {
+      await redactShopLocalData(db, shop);
+    } catch (error) {
+      console.error(`[shop-redact] local data delete failed for ${shop}`, error);
+      return new Response(null, { status: 500 });
+    }
+  }
 
   return new Response(null, { status: 200 });
 };

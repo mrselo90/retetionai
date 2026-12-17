@@ -81,7 +81,10 @@ shopifyGdpr.post('/customers/data_request', async (c) => {
   try {
     await enqueueGdprJob('customers_data_request', payload);
   } catch (error) {
-    logger.error({ error, payload }, '[GDPR] Failed to enqueue customer data request job.');
+    logger.error(
+      { error, shopDomain: payload?.shop_domain, customerId: payload?.customer?.id },
+      '[GDPR] Failed to enqueue customer data request job.'
+    );
     // 500, not the 200 this used to fall through to. A 200 tells Shopify the
     // request was handled, so a failed enqueue meant a data request that was
     // acknowledged and never acted on. 500 makes Shopify redeliver it.
@@ -97,7 +100,10 @@ shopifyGdpr.post('/customers/redact', async (c) => {
   try {
     await enqueueGdprJob('customers_redact', payload);
   } catch (error) {
-    logger.error({ error, payload }, '[GDPR] Failed to enqueue customer redact job.');
+    logger.error(
+      { error, shopDomain: payload?.shop_domain, customerId: payload?.customer?.id },
+      '[GDPR] Failed to enqueue customer redact job.'
+    );
     // 500, not the 200 this used to fall through to. A 200 tells Shopify the
     // request was handled, so a failed enqueue meant a data request that was
     // acknowledged and never acted on. 500 makes Shopify redeliver it.
@@ -113,7 +119,10 @@ shopifyGdpr.post('/shop/redact', async (c) => {
   try {
     await enqueueGdprJob('shop_redact', payload);
   } catch (error) {
-    logger.error({ error, payload }, '[GDPR] Failed to enqueue shop redact job.');
+    logger.error(
+      { error, shopDomain: payload?.shop_domain, customerId: payload?.customer?.id },
+      '[GDPR] Failed to enqueue shop redact job.'
+    );
     // 500, not the 200 this used to fall through to. A 200 tells Shopify the
     // request was handled, so a failed enqueue meant a data request that was
     // acknowledged and never acted on. 500 makes Shopify redeliver it.

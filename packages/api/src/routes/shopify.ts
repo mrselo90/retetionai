@@ -294,6 +294,9 @@ shopify.post('/subscription-sync', async (c) => {
   }
 });
 
+/** Sentiment rows averaged for the overview (most recent first). */
+const OVERVIEW_SENTIMENT_SAMPLE = 1000;
+
 async function buildMerchantOverviewResponse(
   c: any,
   merchantId: string,
@@ -360,25 +363,33 @@ async function buildMerchantOverviewResponse(
       return c.json({ error: 'Merchant not found' }, 404);
     }
 
-    const { data: conversations } = await serviceClient
-      .from('conversations')
-      .select('id, history, users!inner(merchant_id)')
-      .eq('users.merchant_id', merchantId);
-
-    const conversationCount = (conversations || []).length;
-    const resolvedConversationCount = (conversations || []).filter((conv: any) =>
-      Array.isArray(conv.history) ? conv.history.length >= 2 : false
-    ).length;
-    const responseRate =
-      conversationCount > 0 ? Math.round((resolvedConversationCount / conversationCount) * 100) : 0;
-
-    const [{ data: analyticsEvents }, { count: returnedOrders }, { count: preventedReturns }] =
-      await Promise.all([
+    // Counts only: this used to load every conversation with its full history
+    // (and every sentiment row) on each overview request. A conversation counts
+    // as answered once it holds a second message (history->1 exists).
+    const [
+      { count: conversationTotal },
+      { count: resolvedConversationTotal },
+      { data: analyticsEvents },
+      { count: returnedOrders },
+      { count: preventedReturns },
+    ] = await Promise.all([
+        serviceClient
+          .from('conversations')
+          .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
+          .eq('users.merchant_id', merchantId),
+        serviceClient
+          .from('conversations')
+          .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
+          .eq('users.merchant_id', merchantId)
+          .not('history->1', 'is', null),
+        // Average over the most recent scores, not the whole table.
         serviceClient
           .from('analytics_events')
           .select('sentiment_score')
           .eq('merchant_id', merchantId)
-          .not('sentiment_score', 'is', null),
+          .not('sentiment_score', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(OVERVIEW_SENTIMENT_SAMPLE),
         serviceClient
           .from('orders')
           .select('*', { count: 'exact', head: true })
@@ -390,6 +401,11 @@ async function buildMerchantOverviewResponse(
           .eq('merchant_id', merchantId)
           .eq('outcome', 'prevented'),
       ]);
+
+    const conversationCount = conversationTotal || 0;
+    const resolvedConversationCount = resolvedConversationTotal || 0;
+    const responseRate =
+      conversationCount > 0 ? Math.round((resolvedConversationCount / conversationCount) * 100) : 0;
 
     const avgSentiment =
       analyticsEvents && analyticsEvents.length > 0
@@ -561,6 +577,11 @@ shopify.post('/auth', authMiddleware, async (c) => {
   }
 });
 
+/** Error redirect for the OAuth callback: a fixed message and a stable code, never internal error text. */
+function oauthErrorRedirect(redirectBase: string, code: string, message: string): string {
+  return `${redirectBase}/shopify/callback?error=${encodeURIComponent(message)}&code=${encodeURIComponent(code)}`;
+}
+
 /**
  * Shopify OAuth callback (Shopify redirects here after merchant approves)
  * GET /api/integrations/shopify/oauth/callback?code=...&shop=...&state=...&hmac=...
@@ -604,27 +625,45 @@ shopify.get('/oauth/callback', async (c) => {
       .eq('provider', 'shopify')
       .maybeSingle();
     const authData = buildApiOwnedShopifyAuthData(shop, tokenData);
-    if (existing) {
-      await serviceClient
-        .from('integrations')
-        .update({ status: 'active', auth_data: authData, updated_at: new Date().toISOString() })
-        .eq('id', existing.id);
-    } else {
-      await serviceClient.from('integrations').insert({
-        merchant_id: merchantId,
-        provider: 'shopify',
-        status: 'active',
-        auth_type: 'oauth',
-        auth_data: authData,
-      });
+    // The write used to be fire-and-forget, so a failed save (including a shop
+    // already linked to another merchant, 23505 on migration 045's unique index)
+    // still redirected with success=true.
+    const { error: saveError } = existing
+      ? await serviceClient
+          .from('integrations')
+          .update({ status: 'active', auth_data: authData, updated_at: new Date().toISOString() })
+          .eq('id', existing.id)
+      : await serviceClient.from('integrations').insert({
+          merchant_id: merchantId,
+          provider: 'shopify',
+          status: 'active',
+          auth_type: 'oauth',
+          auth_data: authData,
+        });
+    if (saveError) {
+      const alreadyLinked = saveError.code === '23505';
+      logger.error(
+        { code: saveError.code, merchantId, shop },
+        'Shopify OAuth callback: failed to save integration'
+      );
+      return c.redirect(
+        oauthErrorRedirect(
+          redirectBase,
+          alreadyLinked ? 'shop_already_linked' : 'integration_save_failed',
+          alreadyLinked
+            ? 'This Shopify store is already connected to another Recete account.'
+            : 'Could not save the Shopify connection. Please try again.'
+        )
+      );
     }
     return c.redirect(
       `${redirectBase}/shopify/callback?success=true&message=${encodeURIComponent('Shopify connected')}`
     );
   } catch (err) {
     logger.error({ err }, 'Shopify OAuth callback error');
-    const msg = err instanceof Error ? err.message : 'Connection failed';
-    return c.redirect(`${redirectBase}/shopify/callback?error=${encodeURIComponent(msg)}`);
+    return c.redirect(
+      oauthErrorRedirect(redirectBase, 'connection_failed', 'Shopify connection failed. Please try again.')
+    );
   }
 });
 
@@ -697,7 +736,7 @@ shopify.get('/products', authMiddleware, async (c) => {
     return c.json(
       {
         error: 'Internal server error',
-        message: err.message || 'Unknown error',
+        message: 'Failed to load Shopify products',
       },
       500
     );

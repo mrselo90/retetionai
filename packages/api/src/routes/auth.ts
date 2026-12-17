@@ -75,7 +75,7 @@ auth.post('/signup', validateBody(signupSchema), async (c) => {
       }
 
       // Auth user exists but merchant record missing — fall through to create it
-      logger.info({ userId, email }, 'User exists in Auth but missing from merchants table');
+      logger.info({ userId }, 'User exists in Auth but missing from merchants table');
     }
 
     // Check if merchant already exists again (double check)
@@ -121,7 +121,7 @@ auth.post('/signup', validateBody(signupSchema), async (c) => {
 
       return c.json({
         error: 'Failed to create merchant account',
-        message: merchantError.message,
+        message: 'Failed to create merchant account',
       }, 500);
     }
 
@@ -188,7 +188,7 @@ auth.post('/login', validateBody(loginSchema), async (c) => {
 
     // Self-healing: Create merchant record if missing for an authenticated user
     if (!merchant && !merchantError) {
-      logger.info({ userId: data.user.id, email: data.user.email }, 'Merchant record missing during login, creating...');
+      logger.info({ userId: data.user.id }, 'Merchant record missing during login, creating...');
       
       const name = 
         (data.user.user_metadata?.full_name as string) || 
@@ -209,7 +209,7 @@ auth.post('/login', validateBody(loginSchema), async (c) => {
         logger.error({ userId: data.user.id, error: createError }, 'Failed to create missing merchant record during login');
         return c.json({
           error: 'Merchant account not found and could not be created.',
-          details: createError.message,
+          details: 'Merchant record could not be created',
         }, 500);
       }
       

@@ -16,6 +16,38 @@ export interface LogContext {
 // Create logger instance
 const isDevelopment = process.env.NODE_ENV === 'development';
 
+/**
+ * Personal data that must not reach the log stream. Callers should log ids, not
+ * contact details; this is the backstop for when one slips through. Paths are
+ * kept to well-known keys (top level and one level down) so ordinary logs keep
+ * their shape.
+ */
+export const LOG_REDACT_PATHS = [
+  'phone',
+  'email',
+  'to',
+  'customerPhone',
+  'customerEmail',
+  'fromPhone',
+  'toPhone',
+  'from_phone',
+  'to_phone',
+  'authorization',
+  'accessToken',
+  'access_token',
+  '*.phone',
+  '*.email',
+  '*.customerPhone',
+  '*.customerEmail',
+  '*.authorization',
+  '*.accessToken',
+  '*.access_token',
+  'payload.customer',
+  'headers.authorization',
+  'req.headers.authorization',
+  'req.headers.cookie',
+];
+
 export const logger = pino({
   level: process.env.LOG_LEVEL || (isDevelopment ? 'debug' : 'info'),
   transport: isDevelopment
@@ -34,6 +66,7 @@ export const logger = pino({
     },
   },
   timestamp: pino.stdTimeFunctions.isoTime,
+  redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' },
   // Log rotation: Use pino/file transport in production for file rotation
   // In production, configure external log rotation (logrotate, etc.)
   // For now, logs go to stdout/stderr (handled by process manager)

@@ -20,7 +20,7 @@ import { MultiLangChunkShadowWriteService } from '../lib/multiLangRag/chunkShado
 import { ShopSettingsService } from '../lib/multiLangRag/shopSettingsService.js';
 import { normalizeLangCode } from '../lib/multiLangRag/utils.js';
 import { buildProductKnowledgeHealthMap, summarizeMerchantKnowledgeHealth } from '../lib/knowledgeHealth.js';
-import { clearMerchantDataKeepMerchant } from '../lib/dataDeletion.js';
+import { clearMerchantDataKeepMerchant, DataDeletionError } from '../lib/dataDeletion.js';
 import { mergePersonaSettings } from '../lib/personaSettings.js';
 
 const merchants = new Hono();
@@ -267,11 +267,8 @@ merchants.get('/me/guardrails', async (c) => {
       .single();
 
     if (error) {
-      const message =
-        error.code === '42703'
-          ? 'Guardrails column missing. Run DB migration 008_merchant_guardrails.sql in Supabase.'
-          : error.message;
-      return c.json({ error: 'Failed to load guardrails', message }, 500);
+      logger.error({ code: error.code, message: error.message, merchantId }, 'Failed to load guardrails');
+      return c.json({ error: 'Failed to load guardrails', message: 'Failed to load guardrails' }, 500);
     }
     if (!merchant) {
       return c.json({ error: 'Merchant not found' }, 404);
@@ -364,11 +361,8 @@ merchants.put('/me/guardrails', async (c) => {
       .single();
 
     if (error) {
-      const message =
-        error.code === '42703'
-          ? 'Guardrails column missing. Run DB migration 008_merchant_guardrails.sql in Supabase.'
-          : error.message || 'Failed to update guardrails';
-      return c.json({ error: 'Failed to update guardrails', message }, 500);
+      logger.error({ code: error.code, message: error.message, merchantId }, 'Failed to update guardrails');
+      return c.json({ error: 'Failed to update guardrails', message: 'Failed to update guardrails' }, 500);
     }
 
     const settings = (merchant?.guardrail_settings as { custom_guardrails?: CustomGuardrail[] }) ?? {};
@@ -396,7 +390,30 @@ merchants.delete('/me/data-reset', async (c) => {
       return c.json({ error: 'Deletion must be confirmed' }, 400);
     }
 
-    await clearMerchantDataKeepMerchant(merchantId);
+    try {
+      await clearMerchantDataKeepMerchant(merchantId);
+    } catch (error) {
+      // Some data may already be gone; caches must not keep serving it.
+      await invalidateApiCache(`products:${merchantId}`).catch(() => undefined);
+      await invalidateMerchantOverviewCache(merchantId).catch(() => undefined);
+      if (error instanceof DataDeletionError) {
+        logger.error(
+          { merchantId, step: error.step, completedSteps: error.completedSteps, detail: error.message },
+          'Merchant data reset stopped part way'
+        );
+        // Every step is idempotent: running the reset again finishes the job.
+        return c.json(
+          {
+            error: 'Failed to reset merchant data',
+            failed_step: error.step,
+            completed_steps: error.completedSteps,
+            retryable: true,
+          },
+          500
+        );
+      }
+      throw error;
+    }
     await invalidateApiCache(`products:${merchantId}`);
     await invalidateMerchantOverviewCache(merchantId);
 
@@ -405,7 +422,7 @@ merchants.delete('/me/data-reset', async (c) => {
       message: 'Merchant operational data was deleted. Merchant record is preserved.',
     });
   } catch (error) {
-    logger.error({ error }, 'Merchant data reset failed');
+    logger.error({ err: error }, 'Merchant data reset failed');
     return c.json({ error: 'Failed to reset merchant data' }, 500);
   }
 });
@@ -552,20 +569,22 @@ merchants.get('/me/stats', async (c) => {
       .select('id, name, raw_text, enriched_text')
       .eq('merchant_id', merchantId);
 
-    // Response Rate — fetch conversations via users.merchant_id join
-    const { data: conversations } = await serviceClient
-      .from('conversations')
-      .select('id, history, users!inner(merchant_id)')
-      .eq('users.merchant_id', merchantId);
+    // Response Rate — counts only (this loaded every conversation with its full
+    // history). Answered = the history holds a second message.
+    const [{ count: totalConversationCount }, { count: answeredConversationCount }] = await Promise.all([
+      serviceClient
+        .from('conversations')
+        .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
+        .eq('users.merchant_id', merchantId),
+      serviceClient
+        .from('conversations')
+        .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
+        .eq('users.merchant_id', merchantId)
+        .not('history->1', 'is', null),
+    ]);
 
-    // Calculate message count from history array
-    const conversationsWithCounts = (conversations || []).map((c: any) => ({
-      id: c.id,
-      messageCount: Array.isArray(c.history) ? c.history.length : 0,
-    }));
-
-    const totalConversations = conversationsWithCounts.length;
-    const conversationsWithResponse = conversationsWithCounts.filter(c => c.messageCount >= 2).length;
+    const totalConversations = totalConversationCount || 0;
+    const conversationsWithResponse = answeredConversationCount || 0;
     const responseRate = totalConversations > 0
       ? Math.round((conversationsWithResponse / totalConversations) * 100)
       : 0;
