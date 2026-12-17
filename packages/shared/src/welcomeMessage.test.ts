@@ -12,9 +12,17 @@ describe('buildBuiltInWelcome', () => {
   it("gives one product's full usage notes", () => {
     expect(buildBuiltInWelcome('en', [serum])).toBe(
       'Hello! Thank you for your order. Here are the usage instructions for your products:\n\n' +
-        '**Serum A**\nTwo drops at night on clean skin. Avoid the eye area.\nSummary: Night use' +
+        '**Serum A**\nNight use\nTwo drops at night on clean skin. Avoid the eye area.' +
         '\n\nDo you have any questions about usage?'
     );
+  });
+
+  it('shows no summary label in any language, and no empty line without a summary', () => {
+    for (const lang of ['tr', 'en', 'hu', 'de', 'el'] as const) {
+      const text = buildBuiltInWelcome(lang, [serum]);
+      expect(text).not.toMatch(/Summary:|Özet:|Összefoglaló:|Zusammenfassung:|Σύνοψη:/);
+    }
+    expect(buildBuiltInWelcome('en', [cream])).toContain('**Cream B**\nApply in the morning.');
   });
 
   it('gives several products one short line each and an invitation to ask', () => {
