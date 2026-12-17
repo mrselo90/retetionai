@@ -20,6 +20,29 @@ function chunkSection(doc: ChunkDoc, maxChunkSize = 1000, overlap = 150): Array<
   return chunkText(doc.text, maxChunkSize, overlap).map((chunk) => ({ ...doc, chunk }));
 }
 
+/**
+ * Split a flattened description on its [SECTION:NAME] markers. Text before the
+ * first marker (or a description without markers) is "general". Empty sections
+ * are dropped; a repeated section name keeps both parts.
+ */
+export function splitDescriptionSections(description: string): Array<{ sectionType: string; text: string }> {
+  const text = String(description || '').trim();
+  if (!text) return [];
+  const marker = /\[SECTION:([A-Z_]+)\]/gi;
+  const parts: Array<{ sectionType: string; text: string }> = [];
+  let current = 'general';
+  let last = 0;
+  for (const m of text.matchAll(marker)) {
+    const body = text.slice(last, m.index).trim();
+    if (body) parts.push({ sectionType: current, text: body });
+    current = m[1]!.toLowerCase();
+    last = (m.index ?? 0) + m[0].length;
+  }
+  const tail = text.slice(last).trim();
+  if (tail) parts.push({ sectionType: current, text: tail });
+  return parts;
+}
+
 export function buildSectionedChunkDocs(row: {
   product_id: string;
   lang: string;
@@ -45,13 +68,17 @@ export function buildSectionedChunkDocs(row: {
     });
   }
 
-  if (description) {
+  // Enrichment writes "[SECTION:INGREDIENTS] ..." blocks. stripHtmlToText
+  // flattens whitespace, so the markers end up mid-line; split on the markers
+  // themselves, or every block lands in one "general" doc and the section
+  // boosts (ingredients, usage, warnings) never fire.
+  for (const part of splitDescriptionSections(description)) {
     docs.push({
       lang,
-      sectionType: 'general',
+      sectionType: part.sectionType,
       sourceKind: 'product_i18n.description_html',
-      sourceRef: { field: 'description_html' },
-      text: `[LANG:${lang}]\n[SECTION:GENERAL]\n${description}`,
+      sourceRef: { field: 'description_html', section: part.sectionType },
+      text: `[LANG:${lang}]\n[SECTION:${part.sectionType.toUpperCase()}]\n${part.text}`,
     });
   }
 
@@ -220,6 +247,19 @@ export class MultiLangChunkShadowWriteService {
       }
     }
 
+    // Exact duplicates (the same text reached the snapshot twice, e.g. a
+    // sentence in both the enriched and the raw page text) used to be stored
+    // twice and took two of the 3-5 result slots. Keep the first per language.
+    const seenHashes = new Set<string>();
+    const deduped = allRecords.filter((record) => {
+      const key = `${record.lang}:${record.content_hash}`;
+      if (seenHashes.has(key)) return false;
+      seenHashes.add(key);
+      return true;
+    });
+    allRecords.length = 0;
+    allRecords.push(...deduped);
+
     // Nothing to write means nothing to replace. Deleting here would have
     // wiped a product's existing chunks and left it unindexed.
     if (allRecords.length === 0) {
@@ -230,16 +270,33 @@ export class MultiLangChunkShadowWriteService {
       return;
     }
 
-    await svc
+    // Insert the new chunks first and only then remove the old ones, by id.
+    // This used to delete first: an insert that failed (an OpenAI hiccup was
+    // already past, but a payload or DB error was not) left the product with no
+    // chunks at all until someone re-saved it.
+    const { data: previousRows, error: previousError } = await svc
       .from('knowledge_chunks_i18n')
-      .delete()
+      .select('id')
       .eq('shop_id', shopId)
       .eq('product_id', productId)
       .eq('embedding_model', embeddingModel);
+    if (previousError) {
+      throw new Error(`knowledge_chunks_i18n lookup failed: ${previousError.message}`);
+    }
 
     const { error: insertError } = await svc.from('knowledge_chunks_i18n').insert(allRecords);
     if (insertError) {
       throw new Error(`knowledge_chunks_i18n insert failed: ${insertError.message}`);
+    }
+
+    const previousIds = (previousRows ?? []).map((row: { id: string }) => row.id);
+    if (previousIds.length > 0) {
+      const { error: deleteError } = await svc.from('knowledge_chunks_i18n').delete().in('id', previousIds);
+      if (deleteError) {
+        // The new chunks are in; stale duplicates are a smaller problem than an
+        // empty product, and the next sync removes them.
+        logger.error({ shopId, productId, deleteError: deleteError.message }, 'Old i18n chunks not removed after re-index');
+      }
     }
 
     logger.info(

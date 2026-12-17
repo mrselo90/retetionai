@@ -440,7 +440,13 @@ export function planStructuredFactAnswer(
       answer: ingredientPresenceAnswer(lang, productName, containsTarget || target, present) + evidenceSuffix(lang, quotes),
       queryType,
       usedProductId: snap.productId,
-      usedFactKeys: ['ingredients', 'active_ingredients'],
+      // A match is positive evidence and is answered here. A miss is not: the
+      // list was extracted by an LLM and can be incomplete, and "is there X in
+      // it?" is often an allergy question. Reporting no backing fact keys makes
+      // shouldUseDeterministicAnswer hand a miss to the LLM whenever retrieval
+      // found chunks (which hold the raw ingredient text); the template is used
+      // only when there is nothing else to read.
+      usedFactKeys: present ? ['ingredients', 'active_ingredients'] : [],
       evidenceQuotesUsed: quotes,
       direct: true,
     };
