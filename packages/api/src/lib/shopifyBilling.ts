@@ -295,41 +295,78 @@ export async function cancelShopifyRecurringCharge(
   }
 }
 
+const WEBHOOK_STATUS_MAP: Record<string, 'trial' | 'active' | 'cancelled' | 'expired' | 'past_due'> = {
+  active: 'active',
+  cancelled: 'cancelled',
+  expired: 'expired',
+  declined: 'past_due',
+  frozen: 'past_due',
+  pending: 'trial',
+};
+
+/** The numeric part of an AppSubscription GID or charge id, so both forms compare equal. */
+function chargeIdKey(id: string | number | null | undefined): string | null {
+  if (id === null || id === undefined) return null;
+  const raw = String(id).trim();
+  if (!raw) return null;
+  return raw.match(/\d+$/)?.[0] ?? raw;
+}
+
 /**
  * Handle Shopify billing webhook
- * Called when subscription status changes
+ * Called when subscription status changes (app_subscriptions/update, and the
+ * shell's subscription-sync with 'active').
+ *
+ * Every event used to be applied to the merchant's main plan. Now:
+ * - "Add-on: ..." subscriptions are not the plan and are ignored;
+ * - an unknown status is logged and ignored (it used to mean 'active');
+ * - an event is applied only for the stored subscription, or when it is
+ *   ACTIVE (a newly approved plan). A CANCELLED/EXPIRED/... event for some
+ *   other subscription (a replaced plan, an abandoned approval) must not
+ *   downgrade the merchant.
+ *
+ * Returns false only when the database update fails; ignored events return true.
  */
 export async function handleShopifyBillingWebhook(
   merchantId: string,
   chargeId: string | number,
-  status: string
+  status: string,
+  options: { subscriptionName?: string | null } = {}
 ): Promise<boolean> {
-  const serviceClient = getSupabaseServiceClient();
-
-  let subscriptionStatus: 'trial' | 'active' | 'cancelled' | 'expired' | 'past_due' = 'active';
+  const name = options.subscriptionName?.trim() || '';
+  if (name.toLowerCase().startsWith('add-on:')) {
+    logger.info({ merchantId, chargeId, status, name }, 'Ignoring add-on subscription webhook');
+    return true;
+  }
 
   // Clean and lowercase the status to handle both REST ('active') and GraphQL ('ACTIVE') responses
-  const normalizedStatus = status.toLowerCase().trim();
+  const normalizedStatus = String(status || '').toLowerCase().trim();
+  const subscriptionStatus = WEBHOOK_STATUS_MAP[normalizedStatus];
+  if (!subscriptionStatus) {
+    logger.warn({ merchantId, chargeId, status }, 'Unknown Shopify subscription status; ignoring');
+    return true;
+  }
 
-  switch (normalizedStatus) {
-    case 'active':
-      subscriptionStatus = 'active';
-      break;
-    case 'cancelled':
-      subscriptionStatus = 'cancelled';
-      break;
-    case 'expired':
-      subscriptionStatus = 'expired';
-      break;
-    case 'declined':
-    case 'frozen':
-      subscriptionStatus = 'past_due';
-      break;
-    case 'pending':
-      subscriptionStatus = 'trial';
-      break;
-    default:
-      subscriptionStatus = 'active';
+  const serviceClient = getSupabaseServiceClient();
+
+  if (subscriptionStatus !== 'active') {
+    const { data: merchant, error: readError } = await serviceClient
+      .from('merchants')
+      .select('subscription_id')
+      .eq('id', merchantId)
+      .maybeSingle();
+    if (readError) {
+      logger.error({ error: readError, merchantId, chargeId, status }, 'Failed to read merchant subscription for webhook');
+      return false;
+    }
+    const storedKey = chargeIdKey(merchant?.subscription_id ?? null);
+    if (storedKey !== chargeIdKey(chargeId)) {
+      logger.info(
+        { merchantId, chargeId, status, storedSubscriptionId: merchant?.subscription_id ?? null },
+        'Ignoring status change for a subscription that is not the current plan'
+      );
+      return true;
+    }
   }
 
   const { error } = await serviceClient
@@ -337,7 +374,7 @@ export async function handleShopifyBillingWebhook(
     .update({
       subscription_status: subscriptionStatus,
       subscription_id: chargeId.toString(),
-      cancelled_at: status === 'cancelled' ? new Date().toISOString() : null,
+      cancelled_at: subscriptionStatus === 'cancelled' ? new Date().toISOString() : null,
     })
     .eq('id', merchantId);
 

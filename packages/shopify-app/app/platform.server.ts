@@ -885,17 +885,10 @@ export async function fetchMerchantAddons(request: Request) {
   };
 }
 
-export async function subscribeMerchantAddon(request: Request, addonKey: string) {
-  return internalMerchantRequest(request, `/api/billing/addons/${addonKey}/subscribe`, {
-    method: 'POST',
-  });
-}
-
-export async function cancelMerchantAddon(request: Request, addonKey: string) {
-  return internalMerchantRequest(request, `/api/billing/addons/${addonKey}/cancel`, {
-    method: 'POST',
-  });
-}
+// Add-ons are not sold yet. The old subscribe/cancel helpers created a second
+// Shopify app subscription next to the Managed Pricing plan, with an approval
+// that returned outside the admin and was never confirmed; the API now refuses
+// those routes (409).
 
 export async function deleteMerchantDataFromAdminPanel(shopDomain: string) {
   const baseUrl = getRequiredEnv('PLATFORM_API_URL').replace(/\/$/, '');

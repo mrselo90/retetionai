@@ -7,8 +7,8 @@ import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { getMerchantSubscription, getPlanLimits, getAvailablePlans, updateMerchantSubscription, isSubscriptionActive } from '../lib/billing.js';
 import { getCurrentUsage, getUsageHistory } from '../lib/usageTracking.js';
-import { createShopifyRecurringCharge, cancelShopifyRecurringCharge, getShopifyRecurringCharge, getPlanPrice, handleShopifyBillingWebhook } from '../lib/shopifyBilling.js';
-import { ADDON_DEFINITIONS, getMerchantAddons, activateAddon, deactivateAddon } from '../lib/addons.js';
+import { createShopifyRecurringCharge, cancelShopifyRecurringCharge, getPlanPrice } from '../lib/shopifyBilling.js';
+import { ADDON_DEFINITIONS, getMerchantAddons, deactivateAddon } from '../lib/addons.js';
 import { getSupabaseServiceClient, getShopifyAccessToken } from '@recete/shared';
 import { logger } from '@recete/shared';
 import { validateBody } from '../middleware/validation.js';
@@ -295,121 +295,45 @@ billing.get('/addons', async (c) => {
 });
 
 /**
- * Subscribe to an add-on (creates a separate Shopify RecurringApplicationCharge)
+ * Add-ons cannot be bought yet. Plans are sold through Shopify Managed
+ * Pricing; subscribe used to run appSubscriptionCreate, which made a second
+ * app subscription next to the plan, sent the merchant back outside the
+ * Shopify admin and was never confirmed. Confirm accepted any active charge
+ * id, the main plan's included. Both now answer 409 until add-ons have a
+ * billing flow of their own.
+ */
+const ADDONS_UNAVAILABLE = {
+  error: 'AddonsUnavailable',
+  message: 'Add-ons are not available yet',
+} as const;
+
+/**
  * POST /api/billing/addons/:key/subscribe
  */
 billing.post('/addons/:key/subscribe', async (c) => {
-  const merchantId = c.get('merchantId');
-  const addonKey = c.req.param('key');
-
-  const definition = ADDON_DEFINITIONS[addonKey];
-  if (!definition) {
+  if (!ADDON_DEFINITIONS[c.req.param('key')]) {
     return c.json({ error: 'Add-on not found' }, 404);
   }
-
-  const subscription = await getMerchantSubscription(merchantId);
-  if (!subscription || !definition.requiredPlan.includes(subscription.plan)) {
-    return c.json({
-      error: 'Plan not eligible',
-      message: `This add-on requires one of: ${definition.requiredPlan.join(', ')}`,
-    }, 403);
-  }
-
-  const serviceClient = getSupabaseServiceClient();
-  const { data: integration } = await serviceClient
-    .from('integrations')
-    .select('id, auth_data')
-    .eq('merchant_id', merchantId)
-    .eq('provider', 'shopify')
-    .eq('status', 'active')
-    .single();
-
-  if (!integration) {
-    return c.json({ error: 'Shopify integration not found' }, 400);
-  }
-
-  const { shop, accessToken } = await resolveShopifyCredentials(integration);
-
-  if (!shop || !accessToken) {
-    return c.json({ error: 'Shopify credentials not found' }, 400);
-  }
-
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-  const returnUrl = `${frontendUrl}/dashboard/settings?addon=${addonKey}&action=confirm`;
-
-  const chargeResult = await createShopifyRecurringCharge(
-    shop,
-    accessToken,
-    addonKey as any, // addon key used as plan identifier for Shopify
-    `Add-on: ${definition.name}`,
-    definition.priceMonthly,
-    returnUrl
-  );
-
-  if (!chargeResult) {
-    return c.json({ error: 'Failed to create billing charge' }, 500);
-  }
-
-  return c.json({
-    confirmationUrl: chargeResult.confirmationUrl,
-    chargeId: chargeResult.chargeId,
-  });
+  return c.json(ADDONS_UNAVAILABLE, 409);
 });
 
 /**
- * Confirm add-on activation after Shopify approval
  * GET /api/billing/addons/:key/confirm?charge_id=...
  */
 billing.get('/addons/:key/confirm', async (c) => {
-  const merchantId = c.get('merchantId');
-  const addonKey = c.req.param('key');
-  const chargeId = c.req.query('charge_id');
-
-  const definition = ADDON_DEFINITIONS[addonKey];
-  if (!definition) {
+  if (!ADDON_DEFINITIONS[c.req.param('key')]) {
     return c.json({ error: 'Add-on not found' }, 404);
   }
-
-  if (!chargeId) {
-    return c.json({ error: 'charge_id is required' }, 400);
-  }
-
-  const serviceClient = getSupabaseServiceClient();
-  const { data: integration } = await serviceClient
-    .from('integrations')
-    .select('id, auth_data')
-    .eq('merchant_id', merchantId)
-    .eq('provider', 'shopify')
-    .eq('status', 'active')
-    .single();
-
-  if (!integration) {
-    return c.json({ error: 'Shopify integration not found' }, 400);
-  }
-
-  const { shop, accessToken } = await resolveShopifyCredentials(integration);
-
-  if (!shop || !accessToken) {
-    return c.json({ error: 'Shopify credentials not found' }, 400);
-  }
-
-  const charge = await getShopifyRecurringCharge(shop, accessToken, parseInt(chargeId));
-
-  if (!charge || charge.status !== 'active') {
-    return c.json({
-      error: 'Charge not active',
-      message: `Charge status: ${charge?.status || 'unknown'}`,
-    }, 400);
-  }
-
-  const activated = await activateAddon(merchantId, addonKey, chargeId, definition.priceMonthly);
-
-  if (!activated) {
-    return c.json({ error: 'Failed to activate add-on' }, 500);
-  }
-
-  return c.json({ message: 'Add-on activated', addon: addonKey });
+  return c.json(ADDONS_UNAVAILABLE, 409);
 });
+
+/** The numeric part of a charge id or AppSubscription GID, for comparing the two forms. */
+function chargeIdKey(id: string | number | null | undefined): string | null {
+  if (id === null || id === undefined) return null;
+  const raw = String(id).trim();
+  if (!raw) return null;
+  return raw.match(/\d+$/)?.[0] ?? raw;
+}
 
 /**
  * Cancel an add-on subscription
@@ -431,7 +355,18 @@ billing.post('/addons/:key/cancel', async (c) => {
     return c.json({ error: 'Add-on is not active' }, 400);
   }
 
-  if (addon.billing_charge_id) {
+  // An add-on's charge id came from the client-supplied confirm call, so it
+  // can be the main plan's subscription. Cancelling it here would cancel the
+  // store's plan; in that case only the add-on row is deactivated.
+  const subscription = await getMerchantSubscription(merchantId);
+  const chargeIsMainPlan =
+    !!addon.billing_charge_id &&
+    chargeIdKey(addon.billing_charge_id) === chargeIdKey(subscription?.subscriptionId);
+  if (chargeIsMainPlan) {
+    logger.warn({ merchantId, addonKey }, 'Add-on charge is the main plan subscription; not cancelling it');
+  }
+
+  if (addon.billing_charge_id && !chargeIsMainPlan) {
     const serviceClient = getSupabaseServiceClient();
     const { data: integration } = await serviceClient
       .from('integrations')

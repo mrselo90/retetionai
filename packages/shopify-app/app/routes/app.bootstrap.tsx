@@ -4,6 +4,8 @@ import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { isBillingReady } from '../lib/billingStatus';
 import { resolveProductDraftLimit, runAutoSetupIfDue } from '../lib/autoSetup.server';
 import { getPlanSnapshotByDomain } from '../services/planService.server';
+import { syncShopSubscriptionFromAdmin } from '../services/billingUsage.server';
+import prisma from '../db.server';
 import {
   fetchMerchantOverviewFromRequest,
   fetchWhatsAppConnection,
@@ -92,6 +94,65 @@ function buildPendingOverview(shop: string) {
   };
 }
 
+type BillingState = {
+  hasActivePayment: boolean;
+  appSubscriptions: Array<{ id: string; name: string; status: string }>;
+};
+
+/**
+ * Shopify's answer on the plan, or null when Shopify's billing call fails.
+ * A failure used to throw out of the loader and take the whole app down; the
+ * callers fall back to the platform's own subscription status instead.
+ */
+async function checkBilling(
+  billing: { check: (options: { isTest: boolean }) => Promise<BillingState> },
+  shop: string
+): Promise<BillingState | null> {
+  try {
+    return await billing.check({ isTest: true });
+  } catch (error) {
+    // Re-auth redirects and 401s carry Shopify's auth flow; keep them thrown.
+    if (error instanceof Response && (error.status === 401 || (error.status >= 300 && error.status < 400))) {
+      throw error;
+    }
+    console.error('[app-bootstrap] billing check failed, using platform status', {
+      shop,
+      error: error instanceof Response ? error.status : String(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * The shell's own plan (Shop.planType, which sets chat and recipe allowances)
+ * was only updated by the app_subscriptions/update webhook, so a missed one
+ * left it on the old plan. When Shopify's active subscription differs from the
+ * stored one, re-read it from the Admin API. Non-fatal.
+ */
+async function syncLocalPlanIfChanged(
+  shop: string,
+  admin: Parameters<typeof syncShopSubscriptionFromAdmin>[1],
+  billingState: BillingState | null
+) {
+  if (!billingState) return;
+  try {
+    const active = billingState.appSubscriptions.find(
+      (s) => String(s.status).toUpperCase() === 'ACTIVE'
+    );
+    const stored = await prisma.shop.findUnique({
+      where: { shopDomain: shop },
+      select: { subscriptionId: true },
+    });
+    const storedId = stored?.subscriptionId ?? null;
+    const activeId = active?.id ?? null;
+    if (storedId === activeId) return;
+    await syncShopSubscriptionFromAdmin(shop, admin);
+    console.info('[app-bootstrap] local plan re-synced from Shopify', { shop });
+  } catch (error) {
+    console.error('[app-bootstrap] local plan sync failed', { shop, error: String(error) });
+  }
+}
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const requestUrl = new URL(request.url);
   const { admin, billing, session } = await authenticateEmbeddedAdmin(request);
@@ -100,15 +161,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // "growth-monthly" keys this filtered on, and development stores only get
   // test charges, which isTest:false dropped. Both made a paid plan read as
   // "No plan" right after approval. Real stores cannot hold test charges.
-  const billingState = await billing.check({ isTest: true });
+  // A Shopify billing error falls back to the platform's status (below).
+  const billingState = await checkBilling(billing, session.shop);
+  const hasActivePayment = billingState?.hasActivePayment ?? false;
+  const appSubscriptions = billingState?.appSubscriptions ?? [];
+  await syncLocalPlanIfChanged(session.shop, admin, billingState);
 
   try {
     let overview = await fetchMerchantOverviewFromRequest(request);
     const shop = requestUrl.searchParams.get('shop') || overview.shop;
     const billingApproved =
-      billingState.hasActivePayment || isBillingReady(overview.merchant.subscription_status);
+      hasActivePayment || isBillingReady(overview.merchant.subscription_status);
 
-    const activeSubscription = billingState.appSubscriptions.find(
+    const activeSubscription = appSubscriptions.find(
       (s) => String(s.status).toUpperCase() === 'ACTIVE'
     );
     const activePlanName = activeSubscription?.name || overview.merchant.subscription_plan || null;
@@ -173,8 +238,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         const overview = await fetchMerchantOverviewFromRequest(request);
         const shop = requestUrl.searchParams.get('shop') || overview.shop;
         const billingApproved =
-          billingState.hasActivePayment || isBillingReady(overview.merchant.subscription_status);
-        const activeSubscription2 = billingState.appSubscriptions.find(
+          hasActivePayment || isBillingReady(overview.merchant.subscription_status);
+        const activeSubscription2 = appSubscriptions.find(
           (s) => String(s.status).toUpperCase() === 'ACTIVE'
         );
         const activePlanName2 =
@@ -203,7 +268,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const shop =
         requestUrl.searchParams.get('shop')?.trim() || session.shop || 'unknown.myshopify.com';
       const overview = buildPendingOverview(shop);
-      const billingApproved = billingState.hasActivePayment;
+      const billingApproved = hasActivePayment;
       if (billingApproved) {
         overview.merchant.subscription_status = 'active';
         overview.subscription.status = 'active';

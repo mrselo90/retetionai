@@ -808,7 +808,7 @@ products.delete('/:id/knowledge', async (c) => {
  * Scrape product (immediate)
  * POST /api/products/:id/scrape
  */
-products.post('/:id/scrape', async (c) => {
+products.post('/:id/scrape', requirePaidSubscription as any, async (c) => {
   const merchantId = c.get('merchantId');
   const productId = c.req.param('id');
   const serviceClient = getSupabaseServiceClient();
@@ -1013,6 +1013,7 @@ products.post('/:id/scrape', async (c) => {
  */
 products.post(
   '/:id/enrich-from-url',
+  requirePaidSubscription as any,
   validateParams(productIdSchema),
   validateBody(enrichProductFromUrlSchema),
   async (c) => {
@@ -1288,7 +1289,7 @@ products.post('/scrape-batch', async (c) => {
  * Generate embeddings for product
  * POST /api/products/:id/generate-embeddings
  */
-products.post('/:id/generate-embeddings', async (c) => {
+products.post('/:id/generate-embeddings', requirePaidSubscription as any, async (c) => {
   const isInternal = c.get('internalCall') === true;
   const productId = c.req.param('id');
   const serviceClient = getSupabaseServiceClient();
@@ -1386,6 +1387,7 @@ products.post('/:id/generate-embeddings', async (c) => {
 
 products.post(
   '/:id/prepare-knowledge',
+  requirePaidSubscription as any,
   validateParams(productIdSchema),
   validateBody(prepareKnowledgeSchema),
   async (c) => {
@@ -1493,11 +1495,14 @@ products.post('/enrich', async (c) => {
   }
 });
 
+/** Upper bound on one batch embeddings request; each id is an OpenAI call. */
+const MAX_EMBEDDING_BATCH = 100;
+
 /**
  * Batch generate embeddings
  * POST /api/products/generate-embeddings-batch
  */
-products.post('/generate-embeddings-batch', async (c) => {
+products.post('/generate-embeddings-batch', requirePaidSubscription as any, async (c) => {
   const merchantId = c.get('merchantId');
   const body = await c.req.json();
   const serviceClient = getSupabaseServiceClient();
@@ -1506,6 +1511,9 @@ products.post('/generate-embeddings-batch', async (c) => {
 
   if (!Array.isArray(productIds) || productIds.length === 0) {
     return c.json({ error: 'productIds array is required' }, 400);
+  }
+  if (productIds.length > MAX_EMBEDDING_BATCH) {
+    return c.json({ error: `At most ${MAX_EMBEDDING_BATCH} products per batch` }, 400);
   }
 
   // Verify products belong to merchant
@@ -1519,10 +1527,14 @@ products.post('/generate-embeddings-batch', async (c) => {
     return c.json({ error: 'No products found' }, 404);
   }
 
+  // Only the ids verified above: the raw list could name another store's
+  // products, which were embedded (on this store's AI budget) all the same.
+  const ownedIds = products.map((p: { id: string }) => String(p.id));
+
   // Process products in the background to avoid 504 Gateway Timeout
   void (async () => {
     try {
-      const results = await batchProcessProducts(productIds);
+      const results = await batchProcessProducts(ownedIds);
       for (const r of results.filter((x) => x.success)) {
         await invalidateProductKnowledgeCaches(String(merchantId), r.productId);
         shadowSyncProductKnowledge(String(merchantId), r.productId, 'batch embeddings');
@@ -1533,8 +1545,8 @@ products.post('/generate-embeddings-batch', async (c) => {
   })();
 
   const summary = {
-    total: productIds.length,
-    successful: productIds.length, // Optimistic success for UX
+    total: ownedIds.length,
+    successful: ownedIds.length, // Optimistic success for UX
     failed: 0,
     totalChunks: 0,
     totalTokens: 0,
