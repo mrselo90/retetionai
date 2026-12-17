@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// planAutoSetup's module imports services that load the Prisma client, which CI
+// does not generate before tests. Only pure functions are tested here.
+vi.mock('../platform.server', () => ({}));
+vi.mock('./bulkDraft.server', () => ({ startBulkDraft: vi.fn() }));
+vi.mock('./productCatalog.server', () => ({ fetchFullShopifyCatalog: vi.fn() }));
+vi.mock('./persistMessagingSetup', () => ({ persistMessagingSetup: vi.fn() }));
+vi.mock('../services/planService.server', () => ({ getPlanSnapshotByDomain: vi.fn() }));
 import { pickPreviewProducts, productsBeyondPreview } from './preview';
 import { planAutoSetup } from './autoSetup.server';
 import { getSetupProgress } from './setupProgress';
