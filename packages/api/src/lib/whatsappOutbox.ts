@@ -1,4 +1,4 @@
-import { getSupabaseServiceClient, logger } from '@recete/shared';
+import { getSupabaseServiceClient, logger, recordFunnelEvent } from '@recete/shared';
 import { recordMerchantBillableChat } from './merchantPlanFeatures.js';
 import { sendWhatsAppMessage, type WhatsAppCredentials } from './whatsapp.js';
 import { trackWhatsAppSent } from './nrEvents.js';
@@ -12,7 +12,10 @@ export type WhatsAppOutboxMessageKind =
   | 'delivery_template'
   | 'delivery_template_followup'
   // Sent instead of an AI reply once the plan's monthly AI chats are used up.
-  | 'limit_handoff';
+  | 'limit_handoff'
+  // The store's own test message to its linked number (routes/preview.ts):
+  // not a customer message, never billed.
+  | 'owner_test';
 
 export interface SendTrackedWhatsAppMessageInput {
   merchantId: string;
@@ -24,6 +27,8 @@ export interface SendTrackedWhatsAppMessageInput {
   previewUrl?: boolean;
   messageKind: WhatsAppOutboxMessageKind;
   credentials: WhatsAppCredentials;
+  /** Sent on a person's request: not paced or counted against the line's daily cap. */
+  typedByPerson?: boolean;
 }
 
 export interface SendTrackedWhatsAppMessageResult {
@@ -116,6 +121,7 @@ export async function sendTrackedWhatsAppMessage(
             to: input.to,
             text: input.text,
             preview_url: Boolean(input.previewUrl),
+            typedByPerson: input.typedByPerson,
           },
           input.credentials
         );
@@ -168,6 +174,7 @@ export async function sendTrackedWhatsAppMessage(
       to: input.to,
       text: input.text,
       preview_url: Boolean(input.previewUrl),
+      typedByPerson: input.typedByPerson,
     },
     input.credentials
   );
@@ -221,6 +228,11 @@ export async function sendTrackedWhatsAppMessage(
     'whatsapp_outbox_sent'
   );
   trackWhatsAppSent({ merchantId: input.merchantId, messageKind: input.messageKind, provider, success: true, userId: input.userId });
+  if (input.messageKind !== 'owner_test') {
+    void recordFunnelEvent(input.merchantId, 'first_customer_message_sent', {
+      metadata: { source: 'api', kind: input.messageKind },
+    });
+  }
 
   if (isBillableAiMessageKind(input.messageKind)) {
     const usageEventId = outboxId;

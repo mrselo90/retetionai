@@ -6,6 +6,7 @@
 import {
   getSupabaseServiceClient,
   logger,
+  recordFunnelEvent,
   SHOPIFY_FETCH_TIMEOUT_MS,
   shopifyAdminGraphqlUrl,
 } from '@recete/shared';
@@ -384,6 +385,11 @@ export async function handleShopifyBillingWebhook(
   }
 
   logger.info({ merchantId, chargeId, status }, 'Subscription updated from Shopify webhook');
+  if (subscriptionStatus === 'active') {
+    void recordFunnelEvent(merchantId, 'plan_approved', {
+      metadata: { source: 'shopify', plan: name || null },
+    });
+  }
   return true;
 }
 

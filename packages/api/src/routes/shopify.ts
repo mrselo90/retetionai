@@ -9,6 +9,7 @@ import {
   buildApiOwnedShopifyAuthData,
   buildShellOwnedShopifyAuthData,
   ShopifyReauthRequiredError,
+  recordFunnelEvent,
   type ShopifyAuthData,
 } from '@recete/shared';
 import { authMiddleware } from '../middleware/auth.js';
@@ -233,6 +234,8 @@ shopify.post('/install-sync', async (c) => {
       serviceClient,
       buildShellOwnedShopifyAuthData(shop, accessToken, scope, expires)
     );
+    // First call wins: later syncs (every reinstall and token refresh) are no-ops.
+    void recordFunnelEvent(merchantId, 'app_installed', { metadata: { source: 'install_sync', shop } });
 
     return c.json({ ok: true, created, merchantId });
   } catch (err) {
@@ -319,6 +322,7 @@ async function buildMerchantOverviewResponse(
       productRowsResult,
       integrationsResult,
       recentOrdersResult,
+      previewUsageResult,
     ] = await Promise.all([
       serviceClient
         .from('merchants')
@@ -357,6 +361,13 @@ async function buildMerchantOverviewResponse(
         .eq('merchant_id', merchantId)
         .order('created_at', { ascending: false })
         .limit(5),
+      // Products drafted in the pre-plan preview (migration 056). An error
+      // (table not there yet) reads as none.
+      serviceClient
+        .from('merchant_preview_usage')
+        .select('draft_keys')
+        .eq('merchant_id', merchantId)
+        .maybeSingle(),
     ]);
 
     if (merchantResult.error || !merchantResult.data) {
@@ -459,6 +470,11 @@ async function buildMerchantOverviewResponse(
       integrations: integrationsResult.data || [],
       products: productRowsResult.data || [],
       recentOrders: recentOrdersResult.data || [],
+      preview: {
+        draftKeys: Array.isArray((previewUsageResult.data as any)?.draft_keys)
+          ? ((previewUsageResult.data as any).draft_keys as unknown[]).map(String)
+          : [],
+      },
     };
 
     await setCachedApiResponse(cacheKey, payload, 15);
@@ -796,6 +812,7 @@ shopify.post('/verify-session', async (c) => {
           buildApiOwnedShopifyAuthData(shop, tokenData)
         );
         merchantId = result.merchantId;
+        void recordFunnelEvent(merchantId, 'app_installed', { metadata: { source: 'session_token', shop } });
         if (result.created) {
           logger.info({ shop, merchantId }, 'Provisioned new merchant for Shopify shop');
         }

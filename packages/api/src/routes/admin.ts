@@ -14,6 +14,7 @@ import {
 } from '../lib/conversation.js';
 import { generateAIResponse, type Intent } from '../lib/aiAgent.js';
 import { getEffectiveWhatsAppCredentials, sendWhatsAppMessage } from '../lib/whatsapp.js';
+import { buildFunnelReport, type FunnelEventRow } from '../lib/funnelReport.js';
 
 const admin = new Hono();
 
@@ -335,6 +336,51 @@ admin.get('/stats', async (c) => {
   } catch (error) {
     console.error('Failed to fetch admin stats:', error);
     return c.json({ error: 'Failed to fetch global stats' }, 500);
+  }
+});
+
+/**
+ * Install-to-customer funnel: stores per step, and each store's first time
+ * at every step (merchant_funnel_events, migration 056).
+ * GET /api/admin/funnel
+ */
+const FUNNEL_PAGE = 1000;
+const FUNNEL_MAX_ROWS = 50_000;
+
+admin.get('/funnel', async (c) => {
+  const serviceClient = getSupabaseServiceClient();
+  try {
+    const rows: FunnelEventRow[] = [];
+    for (let from = 0; from < FUNNEL_MAX_ROWS; from += FUNNEL_PAGE) {
+      const { data, error } = await serviceClient
+        .from('merchant_funnel_events')
+        .select('merchant_id, event, occurred_at')
+        .order('occurred_at', { ascending: true })
+        .range(from, from + FUNNEL_PAGE - 1);
+      if (error) throw error;
+      rows.push(...((data || []) as FunnelEventRow[]));
+      if (!data || data.length < FUNNEL_PAGE) break;
+    }
+
+    const merchantIds = [...new Set(rows.map((row) => row.merchant_id))];
+    const merchants: Array<{
+      id: string;
+      name: string | null;
+      subscription_status: string | null;
+    }> = [];
+    for (let i = 0; i < merchantIds.length; i += 200) {
+      const { data, error } = await serviceClient
+        .from('merchants')
+        .select('id, name, subscription_status')
+        .in('id', merchantIds.slice(i, i + 200));
+      if (error) throw error;
+      merchants.push(...((data || []) as typeof merchants));
+    }
+
+    return c.json(buildFunnelReport(rows, merchants));
+  } catch (error) {
+    console.error('Failed to build funnel report:', error);
+    return c.json({ error: 'Failed to build funnel report' }, 500);
   }
 });
 

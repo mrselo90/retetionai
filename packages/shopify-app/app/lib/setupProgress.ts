@@ -1,4 +1,5 @@
 import { isBillingReady } from './billingStatus';
+import { productsBeyondPreview } from './preview';
 import type { ShopifyMerchantOverview } from '../platform.server';
 
 type PersonaSettings = NonNullable<ShopifyMerchantOverview['settings']['personaSettings']>;
@@ -80,13 +81,15 @@ export function getSetupProgress(
   billingApproved?: boolean,
   whatsapp?: SetupWhatsApp
 ): SetupProgress {
-  const productCount = Math.max(
-    overview.metrics.totalProducts || 0,
-    overview.products?.length || 0
-  );
   const hasBilling =
     billingApproved ??
     isBillingReady(overview.subscription?.status || overview.merchant.subscription_status);
+  const allProducts = Math.max(overview.metrics.totalProducts || 0, overview.products?.length || 0);
+  // Before a plan, products drafted in the home page's preview are a sample:
+  // the products step is done once Recete sets up the catalog after approval.
+  const productCount = hasBilling
+    ? allProducts
+    : productsBeyondPreview(allProducts, overview.preview?.draftKeys);
   const hasProducts = productCount > 0;
   const hasMessagingConfigured = hasSavedMessagingConfiguration(
     overview.settings?.personaSettings,

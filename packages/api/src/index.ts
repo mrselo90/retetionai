@@ -27,6 +27,7 @@ import memberRoutes from './routes/members.js';
 import adminRoutes from './routes/admin.js';
 import shopifyGdprRoutes from './routes/shopifyGdpr.js';
 import answerRoutes from './routes/answer.js';
+import previewRoutes from './routes/preview.js';
 import testRoutes from './routes/test.js';
 import { rateLimitMiddleware, authRateLimitMiddleware } from './middleware/rateLimit.js';
 import { securityHeadersMiddleware } from './middleware/securityHeaders.js';
@@ -154,6 +155,9 @@ app.route('/api/rag', ragRoutes);
 
 // Answer route (feature-flagged multi-lang RAG support, legacy-compatible)
 app.route('/api/answer', answerRoutes);
+
+// Before a plan: a metered preview of drafts, answers and a test message (routes/preview.ts)
+app.route('/api/preview', previewRoutes);
 
 // WhatsApp routes
 app.route('/api/whatsapp', whatsappRoutes);

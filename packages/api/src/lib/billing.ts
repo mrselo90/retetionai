@@ -3,7 +3,7 @@
  * Supports Shopify Billing API and usage tracking
  */
 
-import { getSupabaseServiceClient, logger } from '@recete/shared';
+import { getSupabaseServiceClient, logger, recordFunnelEvent } from '@recete/shared';
 import { getCachedPlanLimits, setCachedPlanLimits, invalidatePlanLimitsCache } from './cache.js';
 
 export type SubscriptionPlan = 'free' | 'starter' | 'growth' | 'pro' | 'enterprise';
@@ -135,6 +135,12 @@ export async function updateMerchantSubscription(
     return false;
   }
   
+  if (updates.status === 'active') {
+    void recordFunnelEvent(merchantId, 'plan_approved', {
+      metadata: { source: updates.billingProvider || 'billing', plan: updates.plan || null },
+    });
+  }
+
   // Invalidate plan limits cache if plan changed
   if (updates.plan) {
     await invalidatePlanLimitsCache(merchantId);

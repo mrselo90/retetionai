@@ -17,6 +17,7 @@ import { STARTING_PRICE } from '../lib/planTiers';
 import { BULK_DRAFT_LIMIT } from '../lib/productWorkspace';
 import { useActionToast, useReviewRequest } from '../lib/appBridge';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
+import { OwnerTestMessage, PreviewCard } from '../components/PreviewCard';
 
 type SetupStepStatus = 'done' | 'in_progress' | 'not_started';
 
@@ -367,14 +368,15 @@ function SetupOverview({
         />
       )}
 
-      {/* Before the plan: show what Recete does, so a merchant deciding whether
-          to pay sees the product, not only a checklist. */}
-      {!progress.hasBilling ? <HowItWorksCard /> : null}
+      {/* Before the plan: what Recete writes for this store's own products, and
+          answers to the merchant's test questions (metered by the API). The
+          static example is the fallback when there is nothing to draft from. */}
+      {!progress.hasBilling ? <PreviewCard fallback={<HowItWorksCard />} /> : null}
 
       {/* Once WhatsApp is linked a store can try the real message at any point
           of setup; the optional "Run a test order" step covers it otherwise. */}
       {whatsapp?.connected && !(setupComplete && !progress.hasOrders) ? (
-        <TestWhatsAppCard fetcher={fetcher} firstProduct={firstProduct} />
+        <TestWhatsAppCard fetcher={fetcher} firstProduct={firstProduct} whatsappConnected />
       ) : null}
 
       {/* ── Optional steps: only once the required ones are done. Shown earlier,
@@ -396,6 +398,7 @@ function SetupOverview({
                 step={step}
                 fetcher={fetcher}
                 firstProduct={step.id === 'orders' ? firstProduct : undefined}
+                whatsappConnected={Boolean(whatsapp?.connected)}
               />
             ))}
             <WhatsAppOptInCard />
@@ -604,9 +607,11 @@ type TestOrderFetcher = ReturnType<
 function TestWhatsAppForm({
   fetcher,
   firstProduct,
+  whatsappConnected,
 }: {
   fetcher: TestOrderFetcher;
   firstProduct?: { id: string; name: string; external_id?: string | null } | null;
+  whatsappConnected?: boolean;
 }) {
   // Empty on purpose: the store's own linked number would land in WhatsApp's
   // "message yourself" chat, where a reply is not a customer message.
@@ -623,6 +628,13 @@ function TestWhatsAppForm({
 
   return (
     <s-stack gap="small-200">
+      {whatsappConnected ? (
+        <>
+          <OwnerTestMessage productId={firstProduct?.id} />
+          <s-divider />
+          <s-heading>Try it as a customer</s-heading>
+        </>
+      ) : null}
       <s-paragraph color="subdued">
         Enter a phone number other than your linked WhatsApp. It gets the message a customer
         receives after delivery, sent from your number. Reply to it to see Recete answer.
@@ -672,13 +684,15 @@ function TestWhatsAppForm({
 function TestWhatsAppCard({
   fetcher,
   firstProduct,
+  whatsappConnected,
 }: {
   fetcher: TestOrderFetcher;
   firstProduct?: { id: string; name: string; external_id?: string | null } | null;
+  whatsappConnected?: boolean;
 }) {
   return (
     <SectionCard title="Send a test message">
-      <TestWhatsAppForm fetcher={fetcher} firstProduct={firstProduct} />
+      <TestWhatsAppForm fetcher={fetcher} firstProduct={firstProduct} whatsappConnected={whatsappConnected} />
     </SectionCard>
   );
 }
@@ -687,12 +701,14 @@ function OptionalStepCard({
   step,
   fetcher,
   firstProduct,
+  whatsappConnected,
 }: {
   step: SetupStep;
   fetcher: ReturnType<
     typeof useFetcher<{ ok?: boolean; error?: string; intent?: string; externalOrderId?: string }>
   >;
   firstProduct?: { id: string; name: string; external_id?: string | null } | null;
+  whatsappConnected?: boolean;
 }) {
   const navigate = useNavigate();
   const done = step.status === 'done';
@@ -706,7 +722,11 @@ function OptionalStepCard({
             <s-heading>{step.title}</s-heading>
             <s-badge tone="info">Optional</s-badge>
           </s-grid>
-          <TestWhatsAppForm fetcher={fetcher} firstProduct={firstProduct} />
+          <TestWhatsAppForm
+            fetcher={fetcher}
+            firstProduct={firstProduct}
+            whatsappConnected={whatsappConnected}
+          />
         </s-stack>
       </s-box>
     );
