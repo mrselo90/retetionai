@@ -32,6 +32,23 @@ interface CatalogLike {
   title: string;
   status?: string;
   descriptionHtml?: string;
+  productType?: string;
+  isGiftCard?: boolean;
+}
+
+/**
+ * Gift cards have nothing to explain after delivery; the first test on a fresh
+ * store picked one as a preview product (2026-12-18).
+ */
+function isGiftCardLike(p: CatalogLike): boolean {
+  if (p.isGiftCard) return true;
+  const type = String(p.productType || '').toLowerCase();
+  const title = String(p.title || '').toLowerCase();
+  return type.includes('gift card') || /\bgift ?card\b/.test(title) || /hediye ?kart/.test(title);
+}
+
+function descriptionLength(html: string | undefined): number {
+  return String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().length;
 }
 
 function hasText(html: string | undefined): boolean {
@@ -58,10 +75,12 @@ export function pickPreviewProducts<T extends CatalogLike>(
   const rank = (p: T) =>
     (String(p.status || 'ACTIVE').toUpperCase() === 'ACTIVE' ? 0 : 2) +
     (hasText(p.descriptionHtml) ? 0 : 1);
+  // Within a rank, the richest description first: it gives the preview the
+  // most to show (usage, warnings), which is the point of the card.
   return catalog
-    .filter((p) => p.id && p.title?.trim() && !skip.has(p.id))
-    .map((p, index) => ({ p, index }))
-    .sort((a, b) => rank(a.p) - rank(b.p) || a.index - b.index)
+    .filter((p) => p.id && p.title?.trim() && !skip.has(p.id) && !isGiftCardLike(p))
+    .map((p, index) => ({ p, index, len: descriptionLength(p.descriptionHtml) }))
+    .sort((a, b) => rank(a.p) - rank(b.p) || b.len - a.len || a.index - b.index)
     .slice(0, count)
     .map(({ p }) => p);
 }
