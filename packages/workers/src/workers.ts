@@ -32,7 +32,6 @@ import {
 } from '@recete/shared';
 import { sendWhatsAppMessage, getEffectiveWhatsAppCredentials } from './lib/whatsapp.js';
 import { scrapeProductPage } from './lib/scraper.js';
-import { processProductForRAG } from './lib/knowledgeBase.js';
 
 type CommerceEventJobData = {
   externalEventId: string;
@@ -916,9 +915,8 @@ export const scrapeJobsWorker = new Worker<ScrapeJobData>(
         throw new Error(`Failed to update product: ${updateError.message}`);
       }
 
-      // Step 4: Generate embeddings (the API processProductForRAG will now pick up the enrichedText we just saved instead of the old rawContent)
-      // Note: The worker only passes 2 arguments here because it imports an older type definition, but the API will handle it internally using the latest DB state.
-      // Wait, we can't easily instruct processProductForRAG via worker if it doesn't take 3 args. ACTUALLY we should call the API's POST generate-embeddings.
+      // Step 4: Generate embeddings through the API, which owns chunking and
+      // indexing (it reads the enriched text saved just above).
 
       const embedRes = await fetch(`${apiUrl}/api/products/${productId}/generate-embeddings`, {
         method: 'POST',

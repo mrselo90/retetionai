@@ -424,7 +424,33 @@ export async function queryKnowledgeBaseI18n(
     };
   }
 
-  const rawRows = !error && Array.isArray(rows) ? rows as any[] : [];
+  let rawRows = !error && Array.isArray(rows) ? rows as any[] : [];
+
+  // The product is known (order-scoped) but nothing cleared the similarity
+  // floor and no keyword matched: short questions like "Alkol içeriyor mu?" or
+  // "Nerede saklamalıyım?" embed far from the chunk that answers them, and the
+  // answer uses an inflection ("alkolsüz", "saklayın") the keyword search
+  // misses. The floor exists to keep unrelated products' text out; with the
+  // scope already narrowed to this product, its closest chunks are a better
+  // context than none. Only for scoped queries, and only topK rows.
+  if (!error && rawRows.length === 0 && lexicalResults.length === 0 && scopedProductIds && scopedProductIds.length > 0) {
+    const { data: scopedRows, error: scopedError } = await backend.rpc('match_knowledge_chunks_i18n', {
+      p_shop_id: merchantId,
+      p_language_code: normalizedLanguage,
+      p_query_embedding: JSON.stringify(queryEmbedding),
+      p_product_ids: scopedProductIds,
+      p_chunk_types: null,
+      p_source_types: null,
+      p_match_threshold: 0,
+      p_match_count: topK,
+      p_embedding_model: flags.embeddingModel,
+    });
+    if (!scopedError && Array.isArray(scopedRows) && scopedRows.length > 0) {
+      rawRows = scopedRows as any[];
+      logger.info({ merchantId, topK, chunkCount: rawRows.length }, 'rag_scoped_floor_fallback');
+    }
+  }
+
   // Only fall back to the legacy table when BOTH channels came up empty.
   if (rawRows.length === 0 && lexicalResults.length === 0) {
     const legacyRaw = await queryLegacyKnowledgeBase({

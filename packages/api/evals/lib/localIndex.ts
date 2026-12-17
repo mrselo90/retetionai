@@ -72,6 +72,13 @@ export class LocalIndex {
     // Stubs for the tables the chunk index references.
     this.psql(`
       create extension if not exists vector;
+      -- Supabase's API roles: migrations grant and revoke on them (050), and
+      -- plain Postgres doesn't have them.
+      do $$ begin
+        if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+        if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+        if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;
+      end $$;
       create table merchants (id uuid primary key);
       create table products (id uuid primary key, merchant_id uuid, name text, url text);
       -- Legacy chunk table: migration 044 indexes it; the evals don't fill it.

@@ -147,6 +147,18 @@ export function buildSectionedChunkDocs(row: {
     });
   }
 
+  // Contextual chunks: every section names its product. A usage chunk used to
+  // read only "usage_instructions: ...", so "how do I use the niacinamide
+  // serum?" could not tell it apart from another product's usage chunk, and
+  // lookalike products (serum vs toner of the same line) were matched on the
+  // generic description instead. The header goes after the markers so section
+  // parsing is unchanged.
+  const productLine = `Product: ${title}`;
+  for (const doc of docs) {
+    if (doc.sectionType === 'identity') continue;
+    doc.text = doc.text.replace(/^((?:\[[A-Z]+:[^\]]*\]\n)+)/, `$1${productLine}\n`);
+  }
+
   return docs.filter((doc) => doc.text.trim().length > 0);
 }
 

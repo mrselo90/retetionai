@@ -37,15 +37,28 @@ export class TranslationService {
     };
 
     const model = await getDefaultLlmModel();
-    const resp = await openai.chat.completions.create({
+    const payloadText = JSON.stringify(userPayload);
+    // A fixed 1800-token cap cut long products off mid-JSON (one product's
+    // output stopped at 4.6k characters), and the whole language then fell back
+    // to the untranslated source. Size the budget to the input (translations
+    // run about as long as the source; ~3 chars per token, plus headroom) and
+    // retry once with the maximum if the model still stops on length.
+    const sizedBudget = Math.min(8000, Math.max(1800, Math.ceil(payloadText.length / 3 * 1.4)));
+    const requestTranslation = (maxTokens: number) => openai.chat.completions.create({
       model,
       temperature: 0,
-      max_tokens: 1800,
+      max_tokens: maxTokens,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: JSON.stringify(userPayload) },
+        { role: 'user', content: payloadText },
       ],
     });
+    let resp = await requestTranslation(sizedBudget);
+    if (resp.choices[0]?.finish_reason === 'length' && sizedBudget < 8000) {
+      logger.warn({ sourceLang, targetLang, sizedBudget }, 'Translation hit the token limit; retrying with a larger budget');
+      resp = await requestTranslation(8000);
+    }
 
     const raw = resp.choices[0]?.message?.content?.trim() || '';
     if (usageContext?.merchantId) {
@@ -69,10 +82,15 @@ export class TranslationService {
       parsed = JSON.parse(stripFences(raw));
     } catch (parseError) {
       logger.warn(
-        { sourceLang, targetLang, rawLength: raw.length },
-        'Translation returned non-JSON output, falling back to source snapshot',
+        { sourceLang, targetLang, rawLength: raw.length, finishReason: resp.choices[0]?.finish_reason },
+        'Translation returned non-JSON output',
       );
-      return snapshot;
+      // Throw rather than return the source snapshot: the caller stored that
+      // under the current source hash, so the untranslated text sat in the
+      // target language as "done" and was never retried until the product
+      // changed. Throwing keeps the previous translation (if any) and the next
+      // sync tries again; retrieval meanwhile falls back to the source language.
+      throw new Error(`Translation ${sourceLang}->${targetLang} returned invalid JSON`);
     }
 
     return {

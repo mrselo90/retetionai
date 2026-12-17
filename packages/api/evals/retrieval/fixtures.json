@@ -48,6 +48,54 @@
       "description": "Az Aqua Vita Hialuronsavas Hidratáló Krém háromféle molekulatömegű hialuronsavval hidratálja a bőrt egész nap. Könnyű, gyorsan beszívódó állag, nem zsíros. Normál, száraz és dehidratált bőrre ajánlott. Illatanyagmentes.\n\nÖsszetevők (INCI): Aqua, Glycerin, Sodium Hyaluronate, Hydrolyzed Hyaluronic Acid, Squalane, Niacinamide, Panthenol, Shea Butter, Phenoxyethanol.\n\n50 ml tégely. Felbontás után 12 hónapig használható.",
       "usage_instructions": "Reggel és este vigye fel a megtisztított arcbőrre és nyakra, a szérum után. Reggel utána használjon fényvédőt. Kis mennyiség elegendő az egész archoz.",
       "prevention_tips": "Kerülje a szemmel való érintkezést. Bőrirritáció esetén hagyja abba a használatát."
+    },
+    {
+      "key": "tr-niacinamide-toner",
+      "lang": "tr",
+      "name": "Lumea %5 Niasinamid Gözenek Sıkılaştırıcı Tonik 200 ml",
+      "description": "Lumea %5 Niasinamid Tonik, temizlemeden sonra cildi dengelemek ve gözenek görünümünü azaltmak için geliştirilmiş alkolsüz bir toniktir. Normal, karma ve yağlı ciltler için uygundur. Parfüm içermez.\n\nİçindekiler (INCI): Aqua, Niacinamide, Glycerin, Witch Hazel Water, Panthenol, Allantoin, Sodium Citrate, Phenoxyethanol.\n\n200 ml şişe. Açıldıktan sonra 12 ay içinde kullanın.",
+      "usage_instructions": "Sabah ve akşam yüzünüzü temizledikten sonra bir pamuğa döküp tüm yüze silin ya da avuç içine alıp cilde bastırarak uygulayın. Ardından serum ve nemlendirici kullanın.",
+      "prevention_tips": "Gözle temasından kaçının. Tahriş olursa kullanımı bırakın. Kuru ciltlerde günde bir kez kullanmanız önerilir."
+    },
+    {
+      "key": "tr-vitc-eye",
+      "lang": "tr",
+      "name": "Lumea C Vitamini Göz Çevresi Kremi 15 ml",
+      "description": "Lumea C Vitamini Göz Çevresi Kremi, göz altı morlukları ve yorgun görünümü hafifletmek için kafein ve C vitamini türevi içeren hafif bir kremdir. Oftalmolojik olarak test edilmiştir. Kontakt lens kullananlar için uygundur.\n\nİçindekiler (INCI): Aqua, Ascorbyl Glucoside, Caffeine, Glycerin, Squalane, Sodium Hyaluronate, Cetearyl Alcohol, Phenoxyethanol.\n\n15 ml tüp.",
+      "usage_instructions": "Sabah ve akşam yüzük parmağınızla göz çevresine pirinç tanesi kadar alıp hafifçe tıklatarak uygulayın. Kirpik diplerine sürmeyin.",
+      "prevention_tips": "Göze kaçarsa bol suyla yıkayın. Ürün göz kapağının iç kısmına uygulanmamalıdır."
+    },
+    {
+      "key": "en-retinol-serum",
+      "lang": "en",
+      "name": "Nocturne 0.5% Retinol Renewal Serum 30 ml",
+      "description": "Nocturne 0.5% Retinol Renewal Serum is a stronger, lightweight serum for experienced retinol users, targeting fine lines and dark spots. Contains bakuchiol and niacinamide. Not recommended for sensitive skin or retinol beginners.\n\nIngredients (INCI): Aqua, Squalane, Retinol, Bakuchiol, Niacinamide, Glycerin, Polysorbate 20, Tocopherol, Phenoxyethanol.\n\n30 ml dropper bottle. Use within 3 months of opening.",
+      "usage_instructions": "Use in the evening only, 2-3 times a week at first. Apply 3 drops to clean, dry skin and follow with a moisturiser. Build up to nightly use over four weeks if your skin tolerates it.",
+      "prevention_tips": "Do not use during pregnancy or breastfeeding. Avoid using with AHA/BHA exfoliants on the same night. Wear SPF 30 or higher every morning while using this product."
+    },
+    {
+      "key": "en-spf-kids",
+      "lang": "en",
+      "name": "Solaris Kids Mineral Sunscreen SPF 30 100 ml",
+      "description": "Solaris Kids Mineral Sunscreen SPF 30 is a fragrance-free mineral (zinc oxide) sunscreen for children from 6 months. Water resistant for 40 minutes. Tear-free formula.\n\nIngredients (INCI): Aqua, Zinc Oxide, Caprylic/Capric Triglyceride, Glycerin, Polyglyceryl-3 Diisostearate, Tocopherol.\n\n100 ml tube.",
+      "usage_instructions": "Apply generously 15 minutes before sun exposure. Reapply every 2 hours and immediately after swimming or towelling.",
+      "prevention_tips": "Not for babies under 6 months; keep them out of direct sun. Avoid contact with eyes."
+    },
+    {
+      "key": "hu-vitc",
+      "lang": "hu",
+      "name": "Lumea C-vitaminos Ragyogás Szérum 30 ml",
+      "description": "A Lumea C-vitaminos Ragyogás Szérum 15% aszkorbinsavval és ferulasavval segít egyenletesebbé tenni a bőrtónust és ragyogóbbá tenni a bőrt. Minden bőrtípusra alkalmas, de érzékeny bőrön először próbálja ki egy kis területen.\n\nÖsszetevők (INCI): Aqua, Ascorbic Acid, Ethoxydiglycol, Ferulic Acid, Tocopherol, Glycerin, Phenoxyethanol.\n\n30 ml sötét üveg. Felbontás után 6 hónapon belül használja fel.",
+      "usage_instructions": "Reggel, tisztítás után vigyen fel 3-4 cseppet az arcra, majd használjon hidratálót és fényvédőt.",
+      "prevention_tips": "Ne használja egy időben retinollal vagy niacinamiddal. Ha bőrpírt tapasztal, hagyja abba a használatát. Tárolja hűvös, sötét helyen."
+    },
+    {
+      "key": "hu-cleanser",
+      "lang": "hu",
+      "name": "Pure Calm Kíméletes Arctisztító Hab 150 ml",
+      "description": "A Pure Calm Kíméletes Arctisztító Hab szappanmentes, pH-semleges tisztító érzékeny és száraz bőrre. Zabkivonatot és pantenolt tartalmaz. Illatanyagmentes.\n\nÖsszetevők (INCI): Aqua, Coco-Glucoside, Glycerin, Avena Sativa Kernel Extract, Panthenol, Sodium Chloride, Citric Acid.\n\n150 ml pumpás flakon.",
+      "usage_instructions": "Reggel és este nedves arcra nyomjon két pumpányi habot, masszírozza be körkörös mozdulatokkal, majd langyos vízzel öblítse le.",
+      "prevention_tips": "Kerülje a szembe jutást. Csak külsőleg."
     }
   ],
   "cases": [
@@ -86,7 +134,6 @@
     { "id": "hu-hya-fragrance", "lang": "hu", "scope": "product", "product": "hu-hyaluron", "question": "Van benne illatanyag?", "expect": { "anyOf": ["Illatanyagmentes"] } },
     { "id": "hu-hya-shelf", "lang": "hu", "scope": "product", "product": "hu-hyaluron", "question": "Meddig használható felbontás után?", "expect": { "anyOf": ["12 hónapig"] } },
     { "id": "hu-hya-eyes", "lang": "hu", "scope": "product", "product": "hu-hyaluron", "question": "Mi van, ha a szemembe kerül?", "expect": { "anyOf": ["szemmel való érintkezést"] } },
-
     { "id": "tr-none-nia-usage", "lang": "tr", "scope": "none", "product": "tr-niacinamide", "question": "Niasinamid serumunuzu nasıl kullanmalıyım?", "expect": { "anyOf": ["2-3 damla", "nemlendiriciden önce"] } },
     { "id": "tr-none-zinc", "lang": "tr", "scope": "none", "product": "tr-niacinamide", "question": "Çinko içeren serumunuz yağlı cilde uygun mu?", "expect": { "anyOf": ["yağlı ciltler için uygundur"] } },
     { "id": "tr-none-spf-child", "lang": "tr", "scope": "none", "product": "tr-spf50", "question": "Güneş kreminizi bebeğime sürebilir miyim?", "expect": { "anyOf": ["3 yaş altı", "Bebeklerde"] } },
@@ -98,10 +145,40 @@
     { "id": "en-none-cln-oat", "lang": "en", "scope": "none", "product": "en-cleanser", "question": "Which cleanser has oat extract?", "expect": { "anyOf": ["oat extract", "Avena Sativa"] } },
     { "id": "en-none-cln-eyes", "lang": "en", "scope": "none", "product": "en-cleanser", "question": "the face wash got in my eyes", "expect": { "anyOf": ["Avoid direct contact with eyes"] } },
     { "id": "hu-none-hya-how", "lang": "hu", "scope": "none", "product": "hu-hyaluron", "question": "Hogyan használjam a hialuronsavas krémet?", "expect": { "anyOf": ["Reggel és este", "szérum után"] } },
-
     { "id": "tr-off-shipping", "lang": "tr", "scope": "none", "product": null, "question": "Kargom ne zaman gelir?", "expect": null },
     { "id": "tr-off-return", "lang": "tr", "scope": "none", "product": null, "question": "İade nasıl yapabilirim?", "expect": null },
     { "id": "en-off-discount", "lang": "en", "scope": "none", "product": null, "question": "Do you have a discount code?", "expect": null },
-    { "id": "en-off-phone", "lang": "en", "scope": "none", "product": null, "question": "Is this compatible with iPhone 15?", "expect": null }
+    { "id": "en-off-phone", "lang": "en", "scope": "none", "product": null, "question": "Is this compatible with iPhone 15?", "expect": null },
+    { "id": "tr-none-toner-usage", "lang": "tr", "scope": "none", "product": "tr-niacinamide-toner", "question": "Niasinamid tonik nasıl kullanılır?", "expect": { "anyOf": ["pamuğa döküp", "cilde bastırarak"] } },
+    { "id": "tr-none-serum-vs-toner", "lang": "tr", "scope": "none", "product": "tr-niacinamide", "question": "%10 niasinamid serum kaç damla kullanılır?", "expect": { "anyOf": ["2-3 damla"] } },
+    { "id": "tr-none-vitc-eye", "lang": "tr", "scope": "none", "product": "tr-vitc-eye", "question": "C vitaminli göz kremini nasıl sürmeliyim?", "expect": { "anyOf": ["yüzük parmağınızla", "pirinç tanesi"] } },
+    { "id": "en-none-retinol-serum-preg", "lang": "en", "scope": "none", "product": "en-retinol-serum", "question": "Can I use the retinol serum while pregnant?", "expect": { "anyOf": ["pregnancy"] } },
+    { "id": "en-none-retinol-cream-skin", "lang": "en", "scope": "none", "product": "en-retinol", "question": "Is the retinol night cream okay for dry skin?", "expect": { "anyOf": ["dry skin"] } },
+    { "id": "en-none-kids-age", "lang": "en", "scope": "none", "product": "en-spf-kids", "question": "From what age can children use the kids sunscreen?", "expect": { "anyOf": ["6 months"] } },
+    { "id": "hu-none-vitc-usage", "lang": "hu", "scope": "none", "product": "hu-vitc", "question": "Hogyan használjam a C-vitaminos szérumot?", "expect": { "anyOf": ["3-4 cseppet"] } },
+    { "id": "hu-none-cleanser", "lang": "hu", "scope": "none", "product": "hu-cleanser", "question": "Érzékeny bőrre jó az arctisztító hab?", "expect": { "anyOf": ["érzékeny és száraz bőrre"] } },
+    { "id": "tr-toner-dry", "lang": "tr", "scope": "product", "product": "tr-niacinamide-toner", "question": "Kuru cildim var, kaç kez kullanmalıyım?", "expect": { "anyOf": ["günde bir kez"] } },
+    { "id": "tr-toner-alcohol", "lang": "tr", "scope": "product", "product": "tr-niacinamide-toner", "question": "Alkol içeriyor mu?", "expect": { "anyOf": ["alkolsüz"] } },
+    { "id": "tr-toner-volume", "lang": "tr", "scope": "product", "product": "tr-niacinamide-toner", "question": "Kaç ml?", "expect": { "anyOf": ["200 ml"] } },
+    { "id": "tr-eye-lens", "lang": "tr", "scope": "product", "product": "tr-vitc-eye", "question": "Lens takıyorum, kullanabilir miyim?", "expect": { "anyOf": ["Kontakt lens"] } },
+    { "id": "tr-eye-caffeine", "lang": "tr", "scope": "product", "product": "tr-vitc-eye", "question": "İçinde kafein var mı?", "expect": { "anyOf": ["Caffeine", "kafein"] } },
+    { "id": "tr-eye-lashes", "lang": "tr", "scope": "product", "product": "tr-vitc-eye", "question": "Kirpiklere sürebilir miyim?", "expect": { "anyOf": ["Kirpik diplerine sürmeyin"] } },
+    { "id": "en-rserum-freq", "lang": "en", "scope": "product", "product": "en-retinol-serum", "question": "How often should I use it?", "expect": { "anyOf": ["2-3 times a week", "nightly"] } },
+    { "id": "en-rserum-acids", "lang": "en", "scope": "product", "product": "en-retinol-serum", "question": "Can I use it with my glycolic acid toner?", "expect": { "anyOf": ["AHA/BHA"] } },
+    { "id": "en-rserum-spf", "lang": "en", "scope": "product", "product": "en-retinol-serum", "question": "Do I need sunscreen with this?", "expect": { "anyOf": ["SPF 30"] } },
+    { "id": "en-rserum-bakuchiol", "lang": "en", "scope": "product", "product": "en-retinol-serum", "question": "Does it contain bakuchiol?", "expect": { "anyOf": ["Bakuchiol"] } },
+    { "id": "en-kids-reapply", "lang": "en", "scope": "product", "product": "en-spf-kids", "question": "How often do I reapply?", "expect": { "anyOf": ["every 2 hours"] } },
+    { "id": "en-kids-water", "lang": "en", "scope": "product", "product": "en-spf-kids", "question": "Is it waterproof?", "expect": { "anyOf": ["Water resistant for 40 minutes"] } },
+    { "id": "en-kids-zinc", "lang": "en", "scope": "product", "product": "en-spf-kids", "question": "Is it a mineral sunscreen?", "expect": { "anyOf": ["zinc oxide", "Zinc Oxide"] } },
+    { "id": "hu-vitc-retinol", "lang": "hu", "scope": "product", "product": "hu-vitc", "question": "Használhatom retinollal együtt?", "expect": { "anyOf": ["retinollal"] } },
+    { "id": "hu-vitc-storage", "lang": "hu", "scope": "product", "product": "hu-vitc", "question": "Hogyan tároljam?", "expect": { "anyOf": ["hűvös, sötét helyen"] } },
+    { "id": "hu-vitc-ferulic", "lang": "hu", "scope": "product", "product": "hu-vitc", "question": "Van benne ferulasav?", "expect": { "anyOf": ["ferulasav", "Ferulic Acid"] } },
+    { "id": "hu-cleanser-usage", "lang": "hu", "scope": "product", "product": "hu-cleanser", "question": "Hogyan kell használni?", "expect": { "anyOf": ["két pumpányi"] } },
+    { "id": "hu-cleanser-fragrance", "lang": "hu", "scope": "product", "product": "hu-cleanser", "question": "Illatmentes?", "expect": { "anyOf": ["Illatanyagmentes"] } },
+    { "id": "tr-followup-nia", "lang": "tr", "scope": "product", "product": "tr-niacinamide", "question": "Bu serumu nasıl kullanmalıyım?\nGünde kaç kez?", "expect": { "anyOf": ["Sabah ve akşam", "günde iki kez", "günde bir kez"] } },
+    { "id": "en-followup-retinol", "lang": "en", "scope": "none", "product": "en-retinol-serum", "question": "I bought the 0.5% retinol serum.\nHow often?", "expect": { "anyOf": ["2-3 times a week", "nightly"] } },
+    { "id": "hu-followup-vitc", "lang": "hu", "scope": "none", "product": "hu-vitc", "question": "A C-vitaminos szérumról kérdeznék.\nReggel vagy este?", "expect": { "anyOf": ["Reggel"] } },
+    { "id": "en-off-gift-card", "lang": "en", "scope": "none", "product": null, "question": "Can I buy a gift card?", "expect": null },
+    { "id": "hu-off-shipping", "lang": "hu", "scope": "none", "product": null, "question": "Mikor érkezik a csomagom?", "expect": null }
   ]
 }
