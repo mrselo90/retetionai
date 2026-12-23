@@ -3,10 +3,13 @@ import { permanentlyDeleteMerchantData } from './dataDeletion.js';
 import { findShopifyIntegration } from './shopifyIntegrationLookup.js';
 import { normalizeAndHashPhone } from './phoneLookup.js';
 import { exportUserData } from './dataExport.js';
+import { invalidateMerchantOverviewCache } from './cache.js';
+import { notifyMerchantOfDataRequest } from './notifications.js';
 import {
   collectCustomerIdentifiers,
   eraseCustomerRecords,
   mergeIdentifiers,
+  type CustomerIdentifiers,
 } from './customerErasure.js';
 
 export type ShopifyGdprJobType = 'customers_data_request' | 'customers_redact' | 'shop_redact';
@@ -102,28 +105,36 @@ async function processCustomersDataRequest(
   const supabase = getSupabaseServiceClient();
   const shopDomain = payload.shop_domain || null;
   const customer = payload.customer || null;
-  const { userIds } = await resolveUserIds(merchantId, customer);
+  const { userIds, normalizedPhone } = await resolveUserIds(merchantId, customer);
+  const { emails, customerIds, phones } = await identifiersFor(merchantId, userIds, customer, normalizedPhone);
+  // Order events can name a customer we have no user for (no usable phone).
+  const orderEvents = await customerOrderEvents(merchantId, { emails, customerIds, phones });
 
   if (userIds.length === 0) {
-    logger.warn(
-      { jobId, shopDomain },
-      '[GDPR] Customer data request did not match any local users.'
-    );
-    return;
+    logger.info({ jobId, shopDomain }, '[GDPR] Customer data request matched no local users.');
   }
 
   // Every matched record (by Shopify id, email and phone), not only the
   // first: one export row each, so a later redact can delete them by user.
+  // `customer` lets that redact find a row without a user as well.
   const requestedAt = new Date().toISOString();
   const rows = [];
-  for (const userId of userIds) {
+  for (const userId of userIds.length > 0 ? userIds : [null]) {
     rows.push({
       merchant_id: merchantId,
       user_id: userId,
       source: 'shopify_customers_data_request',
       shop_domain: shopDomain,
       status: 'ready',
-      payload: await exportUserData(userId),
+      payload: {
+        customer: {
+          shopify_customer_id: customer?.id?.toString() ?? null,
+          email: customer?.email?.trim().toLowerCase() ?? null,
+          phone: normalizedPhone,
+        },
+        ...(userId ? await exportUserData(userId) : {}),
+        order_events: orderEvents,
+      },
       requested_at: requestedAt,
     });
   }
@@ -133,6 +144,47 @@ async function processCustomersDataRequest(
   if (persistError) {
     throw new Error(`Failed to persist GDPR export: ${persistError.message}`);
   }
+
+  await invalidateMerchantOverviewCache(merchantId).catch(() => undefined);
+  await notifyMerchantOfDataRequest(merchantId);
+}
+
+/** The payload's identifiers plus the matched users' own stored ones. */
+async function identifiersFor(
+  merchantId: string,
+  userIds: string[],
+  customer: ShopifyCustomerPayload | null,
+  normalizedPhone: string | null
+) {
+  const stored = await collectCustomerIdentifiers(getSupabaseServiceClient(), merchantId, userIds);
+  const email = customer?.email?.trim().toLowerCase();
+  const customerId = customer?.id?.toString();
+  return mergeIdentifiers(stored, {
+    phones: normalizedPhone ? [normalizedPhone] : [],
+    // As sent too: stored events keep the e-mail's original case.
+    emails: email ? [email, customer!.email!.trim()] : [],
+    customerIds: customerId ? [customerId] : [],
+  });
+}
+
+async function customerOrderEvents(merchantId: string, ids: CustomerIdentifiers) {
+  const matches = [
+    ...ids.customerIds.map((shopify_customer_id) => ({ shopify_customer_id })),
+    ...ids.emails.map((email) => ({ email })),
+    ...ids.phones.map((phone) => ({ phone })),
+  ];
+  const found = new Map<string, unknown>();
+  for (const customer of matches) {
+    const { data, error } = await getSupabaseServiceClient()
+      .from('external_events')
+      .select('id, event_type, received_at, payload')
+      .eq('merchant_id', merchantId)
+      .contains('payload', { customer })
+      .limit(500);
+    if (error) throw new Error(`[GDPR] Failed loading order events: ${error.message}`);
+    for (const row of data || []) found.set((row as { id: string }).id, row);
+  }
+  return [...found.values()];
 }
 
 async function processCustomersRedact(
@@ -141,30 +193,17 @@ async function processCustomersRedact(
   payload: ShopifyGdprPayload
 ) {
   const supabase = getSupabaseServiceClient();
-  const shopDomain = payload.shop_domain || null;
   const customer = payload.customer || null;
-  const customerId = customer?.id?.toString() || null;
-  const customerEmail =
-    typeof customer?.email === 'string' ? customer.email.trim().toLowerCase() : null;
-
   const { userIds, normalizedPhone } = await resolveUserIds(merchantId, customer);
   if (userIds.length === 0) {
-    logger.warn(
-      { jobId, shopDomain, customerId },
-      '[GDPR] Customer redact request did not match any local users.'
-    );
-    return;
+    // Not the end: orders without a usable phone leave no user, only events
+    // holding the customer's name and e-mail. Those are erased below.
+    logger.info({ jobId, shopDomain: payload.shop_domain }, '[GDPR] Customer redact matched no local users.');
   }
 
   // The payload's phone is not the only one: the matched users' own stored
   // numbers (decrypted) key the WhatsApp inbox/outbox and order events too.
-  const stored = await collectCustomerIdentifiers(supabase, merchantId, userIds);
-  const identifiers = mergeIdentifiers(stored, {
-    phones: normalizedPhone ? [normalizedPhone] : [],
-    emails: customerEmail ? [customerEmail] : [],
-    customerIds: customerId ? [customerId] : [],
-  });
-
+  const identifiers = await identifiersFor(merchantId, userIds, customer, normalizedPhone);
   await eraseCustomerRecords(supabase, merchantId, userIds, identifiers);
 }
 

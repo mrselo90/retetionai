@@ -3,6 +3,7 @@ import { verifyWebhook } from "../lib/webhookAuth.server";
 import { forwardWebhookToPlatform } from "../platform.server";
 import db from "../db.server";
 import { redactShopLocalData } from "../lib/shopRedact.server";
+import { isAppInstalled } from "../lib/offlineToken.server";
 
 function getComplianceForwardPath(topic: string) {
   switch (topic) {
@@ -23,6 +24,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { topic, shop } = await verifyWebhook(request);
 
   console.log(`Received ${topic} webhook for ${shop}`);
+
+  // Sent 48 hours after an uninstall. A store that reinstalled in between is a
+  // live store: deleting it would take its products, orders and customers.
+  if (topic === "SHOP_REDACT" && (await isAppInstalled(shop))) {
+    console.warn(`[shop-redact] skipped: ${shop} has the app installed again`);
+    return new Response(null, { status: 200 });
+  }
+
   // Forward first: if it fails this throws, Shopify redelivers, and the local
   // rows are still there for the next attempt.
   await forwardWebhookToPlatform(forwardRequest, getComplianceForwardPath(topic));

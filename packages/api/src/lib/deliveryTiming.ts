@@ -18,7 +18,7 @@ import { getShopifyAccessToken, getSupabaseServiceClient, logger } from '@recete
 import { generateIdempotencyKey, type NormalizedEvent } from './events.js';
 import { addCommerceEventJob } from '../queues.js';
 import { requeueUnprocessedEvent } from './externalEventQueue.js';
-import { shopifyGraphql } from './shopifyIntegrationLookup.js';
+import { ShopifyGraphqlError, isTransientShopifyError, shopifyGraphql } from './shopifyIntegrationLookup.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -141,11 +141,17 @@ export async function handleFulfillmentEventWebhook(input: {
     { id: `gid://shopify/Order/${body.order_id}` },
     10_000
   );
+  if (response.errors?.length) {
+    // Throttled or failing: throw, so Shopify sends the delivery again.
+    const error = new ShopifyGraphqlError(200, response.errors);
+    if (isTransientShopifyError(error)) throw error;
+    logger.warn({ merchantId: integration.merchant_id, error: error.message }, 'Shopify refused the order lookup');
+  }
   const orderName = response.data?.order?.name;
   if (!orderName) return { result: 'ignored_unknown_order' };
 
   // What we stored for this order (customer, items, locale) when it came in.
-  const { data: rows } = await getSupabaseServiceClient()
+  const { data: rows, error: storedError } = await getSupabaseServiceClient()
     .from('external_events')
     .select('payload')
     .eq('merchant_id', integration.merchant_id)
@@ -153,6 +159,7 @@ export async function handleFulfillmentEventWebhook(input: {
     .in('event_type', ['order_created', 'order_shipped', 'order_updated'])
     .order('received_at', { ascending: false })
     .limit(1);
+  if (storedError) throw new Error(`Failed to load the stored order: ${storedError.message}`);
   const stored = rows?.[0]?.payload as NormalizedEvent | undefined;
   if (!stored) return { result: 'ignored_order_not_seen' };
 

@@ -1,12 +1,11 @@
 import type { ActionFunctionArgs } from "react-router";
 import { hasInternalSecret } from "../lib/internalSecret.server";
-import { SessionNotFoundError } from "@shopify/shopify-app-react-router/server";
-import { unauthenticated } from "../shopify.server";
+import { loadOfflineSession } from "../lib/offlineToken.server";
 
 /**
  * POST /internal/offline-token — current offline access token for a shop.
  *
- * This app owns each shop's expiring offline token: the library refreshes it in
+ * This app owns each shop's expiring offline token: it is refreshed in
  * the Session table when it is within five minutes of expiry. The platform API
  * and workers used to keep their own copy from install-sync with no refresh
  * token, so it died an hour after install. Shopify keeps one token chain per app
@@ -19,25 +18,26 @@ import { unauthenticated } from "../shopify.server";
 const inFlight = new Map<string, Promise<Response>>();
 
 async function loadToken(shop: string): Promise<Response> {
-  try {
-    const { session } = await unauthenticated.admin(shop);
-    return Response.json({
-      shop,
-      accessToken: session.accessToken,
-      expires: session.expires ? session.expires.toISOString() : null,
-      scope: session.scope ?? null,
-    });
-  } catch (error) {
-    if (error instanceof SessionNotFoundError) {
+  const result = await loadOfflineSession(shop);
+  switch (result.status) {
+    case "ok":
+      return Response.json({
+        shop,
+        accessToken: result.session.accessToken,
+        expires: result.session.expires ? result.session.expires.toISOString() : null,
+        scope: result.session.scope ?? null,
+      });
+    case "none":
       return Response.json({ error: "no_offline_session" }, { status: 404 });
-    }
-    // The refresh token is expired or was retired: only a new token exchange,
-    // i.e. the merchant opening the app, can recover this shop.
-    console.error("[internal-offline-token] refresh failed", {
-      shop,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return Response.json({ error: "reauth_required" }, { status: 409 });
+    case "unavailable":
+      // Not the shop's fault: the caller tries again later.
+      console.error("[internal-offline-token] Shopify unavailable", { shop });
+      return Response.json({ error: "unavailable" }, { status: 503 });
+    case "refused":
+      // The refresh token is expired or was retired: only a new token exchange,
+      // i.e. the merchant opening the app, can recover this shop.
+      console.error("[internal-offline-token] refresh refused", { shop });
+      return Response.json({ error: "reauth_required" }, { status: 409 });
   }
 }
 

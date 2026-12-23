@@ -1,4 +1,5 @@
 import { getSupabaseServiceClient } from '@recete/shared';
+import { decryptPhone } from './encryption.js';
 
 /**
  * Export all merchant data
@@ -88,15 +89,22 @@ export async function exportUserData(userId: string): Promise<{
 }> {
   const supabase = getSupabaseServiceClient();
 
-  // Export user data (without encrypted phone)
+  // The person's own data: their real phone and e-mail, not placeholders.
   const { data: user } = await supabase
     .from('users')
-    .select('id, merchant_id, name, consent_status, created_at, updated_at')
+    .select('id, merchant_id, name, phone, email, shopify_customer_id, consent_status, created_at, updated_at')
     .eq('id', userId)
     .single();
 
   if (!user) {
     throw new Error('User not found');
+  }
+
+  let phone: string | null = null;
+  try {
+    phone = user.phone ? decryptPhone(user.phone) : null;
+  } catch {
+    phone = null;
   }
 
   // Export user's orders
@@ -114,7 +122,7 @@ export async function exportUserData(userId: string): Promise<{
   return {
     user: {
       ...user,
-      phone: '[REDACTED - Encrypted]', // Don't export encrypted phone
+      phone,
     },
     orders: orders || [],
     conversations: conversations || [],

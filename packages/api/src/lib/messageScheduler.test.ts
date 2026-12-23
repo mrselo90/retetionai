@@ -15,6 +15,7 @@ vi.mock('@recete/shared', () => ({
     getSupabaseServiceClient: vi.fn(),
     // The send window is tested in @recete/shared (sendWindow.test.ts).
     automatedSendTime: (d: Date) => d,
+    sendWindowForMerchant: async () => ({}),
     MAX_SEND_BACKDATE_MS: 24 * 60 * 60 * 1000,
     STALE_SEND_CUTOFF_MS: 3 * 24 * 60 * 60 * 1000,
 }));

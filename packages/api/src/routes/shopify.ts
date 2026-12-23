@@ -247,6 +247,8 @@ shopify.post('/install-sync', async (c) => {
   }
 });
 
+const SUBSCRIPTION_SETTLE_MS = 10 * 60_000;
+
 /**
  * The shell saw an ACTIVE subscription in Shopify (billing.check) for this shop.
  * POST /api/integrations/shopify/subscription-sync
@@ -254,8 +256,10 @@ shopify.post('/install-sync', async (c) => {
  * The API otherwise only learns about a paid plan from the app_subscriptions/update
  * webhook. When that webhook was missed (receteshop: Shopify said Growth was
  * active, the merchant stayed "trial"), the paid-plan gate blocked the store's
- * AI and messages. This only ever marks a merchant active: cancellations still
- * come from the webhook and uninstall paths.
+ * AI and messages. With `inactive: true` the shell reports the opposite: Shopify
+ * has no active subscription. That ends a plan whose cancellation webhook was
+ * missed, but only one Shopify billed (it has a subscription id), and not
+ * right after a change, when billing.check may still be behind the webhook.
  */
 shopify.post('/subscription-sync', async (c) => {
   const internal = verifyInternalSecret(c);
@@ -264,14 +268,14 @@ shopify.post('/subscription-sync', async (c) => {
   }
 
   try {
-    const body = (await c.req.json()) as { shop?: string; subscriptionId?: string };
+    const body = (await c.req.json()) as { shop?: string; subscriptionId?: string; inactive?: boolean };
+    const inactive = body.inactive === true;
     const shopRaw = body.shop?.trim();
     const subscriptionId = body.subscriptionId?.trim();
-    if (!shopRaw || !subscriptionId) {
+    if (!shopRaw || (!subscriptionId && !inactive)) {
       return c.json({ error: 'shop and subscriptionId are required' }, 400);
     }
     const shop = shopRaw.includes('.myshopify.com') ? shopRaw : `${shopRaw}.myshopify.com`;
-    const chargeId = subscriptionId.match(/\d+$/)?.[0] ?? subscriptionId;
 
     const serviceClient = getSupabaseServiceClient();
     const found = await findShopifyIntegration(serviceClient, shop, { activeOnly: true });
@@ -284,6 +288,29 @@ shopify.post('/subscription-sync', async (c) => {
     }
 
     const merchantId = found.integration.merchant_id;
+    if (inactive) {
+      const { data: merchant, error } = await serviceClient
+        .from('merchants')
+        .select('subscription_id, subscription_status, updated_at')
+        .eq('id', merchantId)
+        .maybeSingle();
+      if (error) {
+        logger.error({ error, merchantId }, 'Subscription sync: merchant lookup failed');
+        return c.json({ error: 'Lookup failed' }, 500);
+      }
+      const settled = Date.now() - Date.parse(merchant?.updated_at ?? '') > SUBSCRIPTION_SETTLE_MS;
+      if (!merchant?.subscription_id || merchant.subscription_status !== 'active' || !settled) {
+        return c.json({ ok: true, changed: false });
+      }
+      if (!(await handleShopifyBillingWebhook(merchantId, merchant.subscription_id, 'cancelled'))) {
+        return c.json({ error: 'Failed to update subscription' }, 500);
+      }
+      await invalidateMerchantOverviewCache(merchantId);
+      logger.warn({ merchantId, shop }, 'Shopify has no active subscription; plan ended');
+      return c.json({ ok: true, changed: true });
+    }
+
+    const chargeId = subscriptionId!.match(/\d+$/)?.[0] ?? subscriptionId!;
     const ok = await handleShopifyBillingWebhook(merchantId, chargeId, 'active');
     if (!ok) {
       return c.json({ error: 'Failed to update subscription' }, 500);
@@ -323,6 +350,7 @@ async function buildMerchantOverviewResponse(
       integrationsResult,
       recentOrdersResult,
       previewUsageResult,
+      dataRequestsResult,
     ] = await Promise.all([
       serviceClient
         .from('merchants')
@@ -368,6 +396,11 @@ async function buildMerchantOverviewResponse(
         .select('draft_keys')
         .eq('merchant_id', merchantId)
         .maybeSingle(),
+      serviceClient
+        .from('gdpr_exports')
+        .select('id', { count: 'exact', head: true })
+        .eq('merchant_id', merchantId)
+        .eq('status', 'ready'),
     ]);
 
     if (merchantResult.error || !merchantResult.data) {
@@ -470,6 +503,7 @@ async function buildMerchantOverviewResponse(
       integrations: integrationsResult.data || [],
       products: productRowsResult.data || [],
       recentOrders: recentOrdersResult.data || [],
+      openDataRequests: dataRequestsResult.count || 0,
       preview: {
         draftKeys: Array.isArray((previewUsageResult.data as any)?.draft_keys)
           ? ((previewUsageResult.data as any).draft_keys as unknown[]).map(String)

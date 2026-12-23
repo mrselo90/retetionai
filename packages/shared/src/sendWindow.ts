@@ -9,8 +9,8 @@
  * Replies to a customer's own message are not subject to this: someone who
  * wrote at 23:00 expects an answer.
  *
- * There is no per-merchant timezone setting yet, so every store uses the
- * default (Turkey). Pass a window when one exists.
+ * The window is in the store's timezone (merchantSendWindow.ts reads it from
+ * Shopify); the default applies only while that is unknown.
  */
 
 export interface SendWindow {

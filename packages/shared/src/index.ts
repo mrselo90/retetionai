@@ -20,5 +20,6 @@ export * from './welcomeMessage.js';
 export * from './orderMessageGate.js';
 export * from './jobAttempts.js';
 export * from './sendWindow.js';
+export * from './merchantSendWindow.js';
 export * from './funnelEvents.js';
 export * from './eventRetry.js';

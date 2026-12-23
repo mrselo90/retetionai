@@ -140,6 +140,7 @@ export default function Index() {
     <SetupOverview
       data={data}
       // Once the shell gives up polling it shows its own banner instead.
+      openDataRequests={data?.openDataRequests ?? 0}
       storePending={Boolean(bootstrapData?.pending) && !bootstrapError}
       billingApproved={bootstrapData?.billingApproved}
       whatsapp={bootstrapData?.whatsapp}
@@ -164,11 +165,13 @@ function SetupOverview({
   merchantName,
   justSavedMessaging,
   storePending,
+  openDataRequests,
   bulkDraft,
   productDraftLimit,
 }: {
   data: ShopifyMerchantOverview;
   storePending?: boolean;
+  openDataRequests: number;
   bulkDraft?: BulkDraftStatus | null;
   billingApproved?: boolean;
   whatsapp?: SetupWhatsApp;
@@ -336,6 +339,17 @@ function SetupOverview({
             Recete is still setting up your store. This usually takes a few seconds, and this page
             updates by itself.
           </s-paragraph>
+        </s-banner>
+      ) : null}
+
+      {openDataRequests > 0 ? (
+        <s-banner tone="warning" heading="A customer asked for their data">
+          <s-paragraph>
+            Download the file in Settings and send it to the customer within 30 days of the request.
+          </s-paragraph>
+          <s-button slot="secondary-actions" onClick={() => navigate('/app/settings')}>
+            Open Settings
+          </s-button>
         </s-banner>
       ) : null}
 

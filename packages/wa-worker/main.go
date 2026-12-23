@@ -15,7 +15,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	_ "time/tzdata" // Europe/Istanbul for the send window, whatever the image ships
 
 	_ "github.com/lib/pq"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -248,8 +247,8 @@ func main() {
 				if errors.Is(err, errCapReached) {
 					writeJSON(w, 429, map[string]any{
 						"error": "daily_cap_reached",
-						// After the reset, and only once the quiet hours are over.
-						"retryAfterMs": capRetryAfter(time.Now()).Milliseconds(),
+						// When the allowance resets; the caller applies quiet hours.
+						"retryAfterMs": untilUTCMidnight(time.Now().UTC()).Milliseconds(),
 					})
 					return
 				}

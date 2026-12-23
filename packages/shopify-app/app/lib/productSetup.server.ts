@@ -13,6 +13,7 @@ import {
   canCreateRecipe,
   getPlanSnapshotByDomain,
   registerRecipeProduct,
+  releaseRecipeProducts,
 } from '../services/planService.server';
 import type { ActionResult } from './productWorkspace';
 
@@ -88,6 +89,7 @@ export async function persistProductSetup({
   }
 
   let productId = existingProductId;
+  let linkedExternalIds: string[] = [];
   if (!productId) {
     // Defensive resolution: if UI context misses existingProductId for the same
     // Shopify product, recover it from merchant mappings so we don't consume
@@ -109,6 +111,7 @@ export async function persistProductSetup({
         error: `Could not verify whether this product is already set up: ${await getActionErrorMessage(err, 'lookup failed')}. Please try again.`,
       } satisfies ActionResult;
     }
+    linkedExternalIds = (mappingData?.localProducts ?? []).map((product) => String(product.external_id || '').trim());
     const mappedProduct = mappingData?.localProducts?.find(
       (product) => String(product.external_id || '').trim() === externalId
     );
@@ -119,7 +122,16 @@ export async function persistProductSetup({
 
   if (!productId) {
     const plan = await getPlanSnapshotByDomain(shopDomain);
-    const recipeCapacity = await canCreateRecipe(plan.shopId);
+    let recipeCapacity = await canCreateRecipe(plan.shopId);
+    if (!recipeCapacity.allowed) {
+      // Slots still held by products reset before resets freed them. Recent
+      // rows are left alone: a running draft job may have added them just now.
+      const freed = await releaseRecipeProducts(shopDomain, {
+        notIn: linkedExternalIds.filter(Boolean),
+        createdBefore: new Date(Date.now() - 10 * 60_000),
+      });
+      if (freed > 0) recipeCapacity = await canCreateRecipe(plan.shopId);
+    }
 
     if (!recipeCapacity.allowed) {
       return {

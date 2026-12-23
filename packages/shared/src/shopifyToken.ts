@@ -115,6 +115,14 @@ async function persistAuthData(integrationId: string, authData: ShopifyAuthData)
   }
 }
 
+/** Shopify or our own app could not be reached: worth another try, unlike a refusal. */
+export class ShopifyUnavailableError extends Error {
+  constructor(shop: string, reason: string) {
+    super(`Shopify token for ${shop} is temporarily unavailable: ${reason}`);
+    this.name = 'ShopifyUnavailableError';
+  }
+}
+
 function getShellBaseUrl(): string | null {
   // Its own variable: setting SHOPIFY_SHELL_URL also switches on the API's shell
   // plan/usage integration (lib/shopifyShell.ts), which is a separate decision.
@@ -144,6 +152,10 @@ async function fetchFromShell(
     }
     return auth.access_token;
   };
+  const fallbackForNow = (reason: string) => {
+    if (isKnownExpired(auth.expires_at, now)) throw new ShopifyUnavailableError(auth.shop, reason);
+    return auth.access_token;
+  };
 
   if (!baseUrl || !secret) {
     return fallback('SHOPIFY_SHELL_URL or internal secret is not configured');
@@ -159,7 +171,7 @@ async function fetchFromShell(
     });
   } catch (error) {
     logger.warn({ shop: auth.shop, error }, 'Shopify shell unreachable for offline token');
-    return fallback('Shopify shell unreachable');
+    return fallbackForNow('Shopify shell unreachable');
   }
 
   if (response.status === 409) {
@@ -171,7 +183,7 @@ async function fetchFromShell(
   }
   if (!response.ok) {
     logger.warn({ shop: auth.shop, status: response.status }, 'Shopify shell offline token failed');
-    return fallback(`Shopify shell answered ${response.status}`);
+    return fallbackForNow(`Shopify shell answered ${response.status}`);
   }
 
   const payload = (await response.json()) as {
