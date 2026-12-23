@@ -1630,5 +1630,132 @@
         "message": "Please try again."
       }
     }
+  },
+  "Help": {
+    "metaTitle": "Help and FAQ — Recete",
+    "metaDescription": "How to set up Recete on Shopify, what your customers receive on WhatsApp, and answers to common questions.",
+    "eyebrow": "Help",
+    "title": "Set up Recete and find answers",
+    "intro": "Recete sends your customers a how-to-use guide on WhatsApp after their order is delivered. AI answers their questions, and your team can take over.",
+    "jumpSetup": "Setup guide",
+    "jumpFaq": "Questions and answers",
+    "setupTitle": "Setup guide",
+    "setupIntro": "The home page in the app shows what is left to do.",
+    "steps": [
+      {
+        "title": "Install the app",
+        "body": "Add Recete from the Shopify App Store and open it in your Shopify admin. Before you choose a plan, the home page can draft guides for up to 3 of your products so you can see what they look like."
+      },
+      {
+        "title": "Choose a plan",
+        "body": "Every plan starts with a 14-day free trial, and you confirm it in Shopify. Recete then starts drafting guides from your product descriptions, for up to 50 products at a time and within your plan's product limit."
+      },
+      {
+        "title": "Connect WhatsApp",
+        "body": "Go to Integrations, choose Link WhatsApp and scan the QR code: on your phone, open WhatsApp, then Settings, Linked devices, Link a device. Use a number that belongs to your store, not a personal one."
+      },
+      {
+        "title": "Check your guides",
+        "body": "Open Products, read each draft and correct anything that is wrong or missing. The AI uses the same information to answer questions."
+      },
+      {
+        "title": "Check the welcome message",
+        "body": "Leave the template empty to send the built-in message with the usage guide, or write your own. The page shows a preview."
+      },
+      {
+        "title": "Ask customers for consent",
+        "body": "Recete only messages customers who agreed to it. Mention WhatsApp in your checkout wording, and add the WhatsApp opt-in block to your Thank you page in the checkout and accounts editor."
+      }
+    ],
+    "faqTitle": "Questions and answers",
+    "groups": [
+      {
+        "title": "Messages",
+        "items": [
+          {
+            "q": "What does a customer receive, and when?",
+            "a": "A welcome message with the usage guide once the order is delivered, a check-in 3 days later and a follow-up 14 days later. If an order has several products, the first message has a short note on each one."
+          },
+          {
+            "q": "What time are messages sent?",
+            "a": "Automatic messages go out between 09:00 and 20:00 Istanbul time (UTC+3), for every store. You cannot change this yet. Answers to a customer's own message can be sent at any time."
+          },
+          {
+            "q": "What if the carrier never reports the delivery?",
+            "a": "For Shopify orders marked as shipped, Recete assumes delivery after a few days and then sends the message."
+          },
+          {
+            "q": "What happens if an order is cancelled or returned?",
+            "a": "Messages still waiting to be sent for that order are cancelled."
+          }
+        ]
+      },
+      {
+        "title": "AI answers and your team",
+        "items": [
+          {
+            "q": "Where do the answers come from?",
+            "a": "From the product information and guides in Recete. AI can still make mistakes, so check your guides and read the conversations from time to time. The assistant tells customers that it is an AI in its first message."
+          },
+          {
+            "q": "Which languages does the AI support?",
+            "a": "English, Turkish, German, Hungarian and Greek. You choose the languages your store replies in under Settings. If a customer writes in another language, the answer comes in one of the languages you chose."
+          },
+          {
+            "q": "How does my team take over?",
+            "a": "When a customer asks for a person, the conversation is marked as needing your reply and the AI stops answering in it. Reply from Conversations in the app, then hand it back to the AI when you are done."
+          }
+        ]
+      },
+      {
+        "title": "WhatsApp and consent",
+        "items": [
+          {
+            "q": "Which number do messages come from?",
+            "a": "Your store's own number. It is linked as a device, like WhatsApp Web. This is not WhatsApp's official Business API, and WhatsApp can restrict numbers that send automated messages."
+          },
+          {
+            "q": "Which customers are messaged?",
+            "a": "Only customers who accepted marketing in Shopify, for example at checkout or with the opt-in on the Thank you page. Consent is checked again before every scheduled message."
+          },
+          {
+            "q": "How does a customer stop the messages?",
+            "a": "By replying STOP. Messages still waiting for that customer are cancelled."
+          }
+        ]
+      },
+      {
+        "title": "Plans and billing",
+        "items": [
+          {
+            "q": "How much does it cost?",
+            "a": "Starter is $29, Growth $69 and Pro $169 a month, or $290, $690 and $1,690 a year. You pay through your Shopify invoice."
+          },
+          {
+            "q": "What counts toward the monthly quota?",
+            "a": "Only AI answers to customer questions: 150 on Starter, 1,000 on Growth and 3,000 on Pro. Messages after delivery are not counted."
+          },
+          {
+            "q": "What happens when the quota is used up?",
+            "a": "New questions go to your team, and the customer is told that someone from the store will reply. There are no extra charges. AI answers return next month or when you upgrade."
+          }
+        ]
+      },
+      {
+        "title": "Data",
+        "items": [
+          {
+            "q": "How is customer data handled?",
+            "a": "Recete processes it on your behalf. Phone numbers are encrypted at rest, and Shopify's customer data and deletion requests are handled automatically. The Privacy Policy lists the providers we use, including OpenAI for AI answers."
+          }
+        ]
+      }
+    ],
+    "moreTitle": "Still need help?",
+    "moreBody": "Write to us with your store address and what you were trying to do.",
+    "emailUs": "Email support",
+    "gdprLink": "WhatsApp & GDPR checklist",
+    "privacyLink": "Privacy Policy",
+    "homeLink": "Back to home"
   }
 }
