@@ -86,6 +86,9 @@ importers:
       ioredis:
         specifier: ^6.0.0
         version: 6.0.0
+      libphonenumber-js:
+        specifier: ^1.13.19
+        version: 1.13.19
       newrelic:
         specifier: ^14.8.0
         version: 14.8.0
@@ -184,6 +187,9 @@ importers:
       isbot:
         specifier: ^5.2.2
         version: 5.2.2
+      libphonenumber-js:
+        specifier: ^1.13.19
+        version: 1.13.19
       morgan:
         specifier: ^1.12.1
         version: 1.12.1
@@ -9321,6 +9327,10 @@ packages:
       prelude-ls: 1.2.1
       type-check: 0.4.0
     dev: true
+
+  /libphonenumber-js@1.13.19:
+    resolution: {integrity: sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==}
+    dev: false
 
   /lightningcss-android-arm64@1.32.0:
     resolution: {integrity: sha512-YK7/ClTt4kAK0vo6w3X+Pnm0D2cf2vPHbhOXdoNti1Ga0al1P4TBZhwjATvjNwLEBCnKvjJc2jQgHXH0NEwlAg==}

@@ -112,7 +112,7 @@ export function decideConsentUpdate(
   return patch;
 }
 
-interface ShopifyWhatsAppConsent {
+export interface ShopifyWhatsAppConsent {
   phoneNumber: string | null;
   state: string | null;
   updatedAt: string | null;
@@ -185,21 +185,35 @@ export function decisionForPhone(consent: ShopifyWhatsAppConsent | null, phone: 
 type ServiceClient = ReturnType<typeof getSupabaseServiceClient>;
 
 /**
- * The Shopify WhatsApp consent decision for an order's customer and the phone
- * we would message. Null when it can't be read (no Shopify integration, no
- * customer, Shopify error): callers then keep what they have.
+ * The number to message about an order. Shopify keeps WhatsApp consent on the
+ * customer's default phone number, which can differ from the one on the
+ * shipping address. When the customer said yes for that number, it is the one
+ * to use; otherwise the order's.
  */
-export async function shopifyConsentDecisionForOrder(input: {
+export function messagePhoneFor(
+  orderPhone: string | undefined,
+  consent: ShopifyWhatsAppConsent | null
+): string | undefined {
+  if (consent?.phoneNumber && mapShopifyWhatsAppState(consent.state) === 'opt_in') {
+    return consent.phoneNumber;
+  }
+  return orderPhone;
+}
+
+/**
+ * An order's customer's WhatsApp consent in Shopify. Null when it can't be read
+ * (no Shopify integration, no customer, Shopify error): callers then keep what
+ * they have.
+ */
+export async function shopifyConsentForOrder(input: {
   merchantId: string;
   shopifyCustomerId: string;
-  phone: string;
-}): Promise<ConsentDecision | null> {
+}): Promise<ShopifyWhatsAppConsent | null> {
   const client = getSupabaseServiceClient();
   try {
     const credentials = await shopifyCredentialsForMerchant(client, input.merchantId);
     if (!credentials) return null;
-    const consent = await fetchShopifyWhatsAppConsent(credentials.shop, credentials.accessToken, input.shopifyCustomerId);
-    return decisionForPhone(consent, input.phone);
+    return await fetchShopifyWhatsAppConsent(credentials.shop, credentials.accessToken, input.shopifyCustomerId);
   } catch (error) {
     logger.warn(
       { error: error instanceof Error ? error.message : String(error), merchantId: input.merchantId },

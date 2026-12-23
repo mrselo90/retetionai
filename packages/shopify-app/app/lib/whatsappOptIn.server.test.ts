@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getOptInStatus, OPT_IN_WINDOW_MS, subscribeToWhatsApp, toOrderGid } from './whatsappOptIn.server';
+import { getOptInStatus, OPT_IN_WINDOW_MS, saveCustomerPhone, subscribeToWhatsApp, toOrderGid } from './whatsappOptIn.server';
 
 const now = Date.parse('2026-10-23T12:00:00Z');
 
 function adminReturning(data: unknown) {
-  const graphql = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data })));
+  const graphql = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data })));
   return { admin: { graphql }, graphql };
 }
 
@@ -58,6 +58,37 @@ describe('getOptInStatus', () => {
     expect(await getOptInStatus(adminReturning({ order: null }).admin, input, now)).toMatchObject({
       reason: 'order_not_found',
     });
+  });
+});
+
+describe('getOptInStatus without a customer phone', () => {
+  const input = { orderId: '123', checkoutToken: 'chk_123' };
+  const withPhones = (phones: Record<string, unknown>) => {
+    const graphql = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: order({ customer: { id: 'gid://shopify/Customer/42', defaultPhoneNumber: null } }) }))
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { order: { phone: null, shippingAddress: null, billingAddress: null, ...phones } } }))
+      );
+    return { graphql };
+  };
+
+  it("offers the order's number, read with the address's country", async () => {
+    const admin = withPhones({ shippingAddress: { phone: '0491 570 156', countryCodeV2: 'AU' } });
+    expect(await getOptInStatus(admin, input, now)).toMatchObject({ eligible: true, phoneToSave: '+61491570156' });
+  });
+
+  it('is not eligible when no number on the order is valid', async () => {
+    const admin = withPhones({ shippingAddress: { phone: '12', countryCodeV2: 'AU' } });
+    expect(await getOptInStatus(admin, input, now)).toEqual({ eligible: false, reason: 'no_phone' });
+  });
+
+  it('saves the number on the customer', async () => {
+    const { admin, graphql } = adminReturning({ customerUpdate: { userErrors: [] } });
+    expect(await saveCustomerPhone(admin, 'gid://shopify/Customer/42', '+61491570156')).toEqual({ ok: true });
+    expect(graphql.mock.calls[0][1].variables.input).toEqual({ id: 'gid://shopify/Customer/42', phone: '+61491570156' });
   });
 });
 

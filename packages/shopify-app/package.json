@@ -37,6 +37,7 @@
     "compression": "^1.8.2",
     "express": "^4.22.3",
     "isbot": "^5.2.2",
+    "libphonenumber-js": "^1.13.19",
     "morgan": "^1.12.1",
     "prisma": "^6.19.3",
     "react": "19.3.1",

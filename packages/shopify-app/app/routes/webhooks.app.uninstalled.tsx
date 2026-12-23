@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs } from "react-router";
-import { authenticate } from "../shopify.server";
+import { verifyWebhook } from "../lib/webhookAuth.server";
 import db from "../db.server";
 import { forwardWebhookToPlatform } from "../platform.server";
 import { syncShopUninstalled } from "../services/billingUsage.server";
@@ -7,7 +7,7 @@ import { isUninstallForwardDone } from "../lib/webhookForward";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const forwardRequest = request.clone();
-  const { shop, session, topic } = await authenticate.webhook(request);
+  const { shop, topic } = await verifyWebhook(request);
 
   console.log(`Received ${topic} webhook for ${shop}`);
   await syncShopUninstalled(shop);
@@ -28,11 +28,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
   }
 
-  // Webhook requests can trigger multiple times and after an app has already been uninstalled.
-  // If this webhook already ran, the session may have been deleted previously.
-  if (session) {
-    await db.session.deleteMany({ where: { shop } });
-  }
+  // The tokens died with the install. A repeat finds nothing to delete.
+  await db.session.deleteMany({ where: { shop } });
 
   return new Response(null, { status: forwardFailed ? 500 : 200 });
 };

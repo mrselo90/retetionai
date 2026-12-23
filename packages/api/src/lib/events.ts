@@ -4,6 +4,7 @@
  */
 
 import * as crypto from 'crypto';
+import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 
 export interface NormalizedEvent {
   merchant_id: string;
@@ -91,27 +92,20 @@ export function normalizeShopifyEvent(
       }
     }
 
-    // Extract customer phone (priority: shipping > billing > customer)
-    let phone: string | undefined;
-    if (order.shipping_address?.phone) {
-      try {
-        phone = normalizePhone(order.shipping_address.phone);
-      } catch {
-        phone = undefined;
-      }
-    } else if (order.billing_address?.phone) {
-      try {
-        phone = normalizePhone(order.billing_address.phone);
-      } catch {
-        phone = undefined;
-      }
-    } else if (order.customer?.phone) {
-      try {
-        phone = normalizePhone(order.customer.phone);
-      } catch {
-        phone = undefined;
-      }
-    }
+    // Extract customer phone (priority: shipping > billing > order contact > customer)
+    // The first usable one, each read with its own address's country. This is the
+    // number to message only until the customer's WhatsApp consent says otherwise
+    // (messagePhoneFor in whatsappConsent.ts).
+    const shippingCountry = order.shipping_address?.country_code;
+    const billingCountry = order.billing_address?.country_code;
+    const homeCountry =
+      order.customer?.default_address?.country_code || shippingCountry || billingCountry;
+    const phone = firstValidPhone([
+      [order.shipping_address?.phone, shippingCountry],
+      [order.billing_address?.phone, billingCountry],
+      [order.phone, homeCountry],
+      [order.customer?.phone, homeCountry],
+    ]);
 
     // Extract customer name
     let customerName: string | undefined;
@@ -187,10 +181,29 @@ export function normalizeShopifyEvent(
   }
 }
 
+function firstValidPhone(
+  candidates: Array<[phone: string | null | undefined, country: string | null | undefined]>
+): string | undefined {
+  for (const [phone, country] of candidates) {
+    if (!phone) continue;
+    try {
+      return normalizePhone(phone, country);
+    } catch {
+      // Not a phone number in that country: try the next one.
+    }
+  }
+  return undefined;
+}
+
 /**
- * Normalize phone number to E.164 format (basic)
+ * Normalize phone number to E.164 format.
+ *
+ * `country` (ISO code, from the address the number came with) says how to read
+ * a number written without a country code. Without it such a number is taken as
+ * Turkish. With a country other than Turkey, a number that is not valid there
+ * is refused: guessing would message a stranger.
  */
-export function normalizePhone(phone: string): string {
+export function normalizePhone(phone: string, country?: string | null): string {
   const input = (phone || '').trim();
   if (!input) {
     throw new Error('Invalid phone');
@@ -198,6 +211,18 @@ export function normalizePhone(phone: string): string {
 
   // Remove all non-digit characters except +
   let cleaned = input.replace(/[^\d+]/g, '');
+
+  // 00 is the international prefix, the same as +.
+  if (cleaned.startsWith('00')) {
+    cleaned = '+' + cleaned.substring(2);
+  }
+
+  const region = country?.trim().toUpperCase();
+  if (!cleaned.startsWith('+') && region) {
+    const parsed = parsePhoneNumberFromString(cleaned, region as CountryCode);
+    if (parsed?.isValid()) return parsed.number;
+    if (region !== 'TR') throw new Error('Invalid phone');
+  }
 
   // If starts with 0, replace with country code (Turkey: +90)
   if (cleaned.startsWith('0')) {

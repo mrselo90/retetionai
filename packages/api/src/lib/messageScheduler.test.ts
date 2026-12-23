@@ -281,6 +281,7 @@ describe('Message Scheduler Module', () => {
 
             expect(result.tasks).toHaveLength(1);
             expect(result.tasks[0].taskId).toBe('task-2');
+            expect(result.failed).toBe(1);
         });
     });
 

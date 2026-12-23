@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs } from "react-router";
-import { authenticate } from "../shopify.server";
+import { verifyWebhook } from "../lib/webhookAuth.server";
 import { forwardWebhookToPlatform } from "../platform.server";
 import db from "../db.server";
 import { redactShopLocalData } from "../lib/shopRedact.server";
@@ -19,17 +19,8 @@ function getComplianceForwardPath(topic: string) {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const forwardRequest = request.clone();
-  let topic: string;
-  let shop: string;
-
-  try {
-    const webhookContext = await authenticate.webhook(request);
-    topic = webhookContext.topic;
-    shop = webhookContext.shop;
-  } catch (error) {
-    console.warn("Rejected compliance webhook due to invalid Shopify signature.", error);
-    return new Response("Unauthorized", { status: 401 });
-  }
+  // 401 on a bad signature, as Shopify's review checks.
+  const { topic, shop } = await verifyWebhook(request);
 
   console.log(`Received ${topic} webhook for ${shop}`);
   // Forward first: if it fails this throws, Shopify redelivers, and the local

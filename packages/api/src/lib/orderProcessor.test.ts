@@ -2,14 +2,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { processNormalizedEvent } from './orderProcessor.js';
 import { getSupabaseServiceClient } from '@recete/shared';
-import { cancelOrderMessages, scheduleOrderMessages } from './messageScheduler.js';
+import { cancelOrderMessages, MessageEnqueueError, scheduleOrderMessages, scheduleUserMessage } from './messageScheduler.js';
 import { queueDeliveryFallback } from './deliveryTiming.js';
-import { scheduleMessage } from '../queues.js';
+import { applyConsentDecision, shopifyConsentForOrder } from './whatsappConsent.js';
+import { normalizeAndHashPhone } from './phoneLookup.js';
 
 // Mock dependencies
 vi.mock('@recete/shared', () => ({
   getSupabaseServiceClient: vi.fn(),
-  automatedSendTime: (d: Date) => d,
   logger: {
     info: vi.fn(),
     error: vi.fn(),
@@ -17,8 +17,16 @@ vi.mock('@recete/shared', () => ({
   },
 }));
 
-vi.mock('./messageScheduler.js', () => ({
-  scheduleOrderMessages: vi.fn(),
+vi.mock('./whatsappConsent.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./whatsappConsent.js')>()),
+  shopifyConsentForOrder: vi.fn(async () => null),
+  applyConsentDecision: vi.fn(async () => ({ changed: true, status: 'opt_in' })),
+}));
+
+vi.mock('./messageScheduler.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./messageScheduler.js')>()),
+  scheduleUserMessage: vi.fn(async () => ({ taskId: 't', jobId: 'j' })),
+  scheduleOrderMessages: vi.fn(async () => ({ tasks: [], failed: 0 })),
   cancelOrderMessages: vi.fn(async () => ({ cancelled: 2 })),
 }));
 
@@ -84,30 +92,8 @@ describe('processNormalizedEvent - Consent Gate', () => {
     await processNormalizedEvent({ ...baseEvent, consent_status: 'opt_in' } as any);
 
     expect(scheduleOrderMessages).toHaveBeenCalled();
-    expect(scheduleMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'welcome',
-        to: baseEvent.customer.phone,
-      }),
-      expect.stringContaining('welcome-')
-    );
-  });
-
-  it('sends the welcome to the normalized E.164 number, not the raw Shopify value', async () => {
-    mockSupabase.single
-      .mockResolvedValueOnce({ data: { id: 'user_123' }, error: null })
-      .mockResolvedValueOnce({ data: { id: 'order_123' }, error: null })
-      .mockResolvedValueOnce({ data: { consent_status: 'opt_in' }, error: null });
-
-    await processNormalizedEvent({
-      ...baseEvent,
-      customer: { ...baseEvent.customer, phone: '0532 123 45 67' },
-      consent_status: 'opt_in',
-    } as any);
-
-    expect(scheduleMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'welcome', to: '+905321234567' }),
-      'welcome-order_123'
+    expect(scheduleUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ messageType: 'welcome', orderId: 'order_123', productIds: ['prod_789'], isTest: false })
     );
   });
 
@@ -121,7 +107,7 @@ describe('processNormalizedEvent - Consent Gate', () => {
     await processNormalizedEvent({ ...baseEvent, consent_status: 'opt_out' } as any);
 
     expect(scheduleOrderMessages).not.toHaveBeenCalled();
-    expect(scheduleMessage).not.toHaveBeenCalled();
+    expect(scheduleUserMessage).not.toHaveBeenCalled();
   });
 
   it('should NOT schedule messages if user consent is pending', async () => {
@@ -134,7 +120,7 @@ describe('processNormalizedEvent - Consent Gate', () => {
     await processNormalizedEvent({ ...baseEvent, consent_status: 'pending' } as any);
 
     expect(scheduleOrderMessages).not.toHaveBeenCalled();
-    expect(scheduleMessage).not.toHaveBeenCalled();
+    expect(scheduleUserMessage).not.toHaveBeenCalled();
   });
 });
 
@@ -179,7 +165,7 @@ describe('processNormalizedEvent - delivery timing', () => {
     expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'shipped' }));
     expect(queueDeliveryFallback).toHaveBeenCalledTimes(1);
     expect(scheduleOrderMessages).not.toHaveBeenCalled();
-    expect(scheduleMessage).not.toHaveBeenCalled();
+    expect(scheduleUserMessage).not.toHaveBeenCalled();
   });
 
   it('a second delivered event (the fallback after the carrier) starts nothing again', async () => {
@@ -189,7 +175,7 @@ describe('processNormalizedEvent - delivery timing', () => {
     );
 
     expect(scheduleOrderMessages).not.toHaveBeenCalled();
-    expect(scheduleMessage).not.toHaveBeenCalled();
+    expect(scheduleUserMessage).not.toHaveBeenCalled();
   });
 
   it('never delivers a cancelled order', async () => {
@@ -232,10 +218,94 @@ describe('processNormalizedEvent - delivery timing', () => {
     );
 
     expect(scheduleOrderMessages).toHaveBeenCalledTimes(1);
-    expect(scheduleMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'welcome' }), 'welcome-order_123');
+    expect(scheduleUserMessage).toHaveBeenCalledWith(expect.objectContaining({ messageType: 'welcome', orderId: 'order_123' }));
   });
 });
 
+
+describe('processNormalizedEvent - failures are retried, not lost', () => {
+  const mockSupabase = {
+    from: vi.fn().mockReturnThis(),
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    single: vi.fn(),
+    insert: vi.fn().mockReturnThis(),
+    update: vi.fn().mockReturnThis(),
+  };
+  const now = new Date().toISOString();
+  const event = (overrides: Record<string, unknown> = {}) =>
+    ({
+      merchant_id: 'merchant_123',
+      source: 'shopify',
+      event_type: 'order_delivered',
+      occurred_at: now,
+      external_order_id: '#1',
+      customer: { phone: '+61491570156', shopify_customer_id: '42' },
+      order: { status: 'delivered', delivered_at: now },
+      items: [{ external_product_id: 'p1', name: 'Serum' }],
+      ...overrides,
+    }) as any;
+  const found = (status: string, consent: string) =>
+    mockSupabase.single
+      .mockResolvedValueOnce({ data: { id: 'user_1' }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'order_1', status }, error: null })
+      .mockResolvedValueOnce({ data: { consent_status: consent }, error: null });
+  const savedStatuses = () => mockSupabase.update.mock.calls.map(([patch]) => patch.status).filter(Boolean);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSupabase.single.mockReset();
+    (getSupabaseServiceClient as any).mockReturnValue(mockSupabase);
+  });
+
+  it('marks the order delivered only after its messages are stored', async () => {
+    found('shipped', 'opt_in');
+    await processNormalizedEvent(event());
+    expect(savedStatuses()).toEqual(['shipped', 'delivered']);
+  });
+
+  it('leaves the order undelivered when the welcome cannot be stored, so a retry sends it', async () => {
+    found('shipped', 'opt_in');
+    vi.mocked(scheduleUserMessage).mockRejectedValueOnce(new Error('database down'));
+    await expect(processNormalizedEvent(event())).rejects.toThrow('database down');
+    expect(savedStatuses()).toEqual(['shipped']);
+  });
+
+  it('goes on when only the queue is down: the reconciler adds the job', async () => {
+    found('shipped', 'opt_in');
+    vi.mocked(scheduleUserMessage).mockRejectedValueOnce(new MessageEnqueueError(new Error('redis down')));
+    expect((await processNormalizedEvent(event())).welcomeScheduled).toBe(true);
+    expect(savedStatuses()).toEqual(['shipped', 'delivered']);
+  });
+
+  it('does not save "shipped" when the delivery fallback cannot be stored', async () => {
+    found('created', 'opt_in');
+    vi.mocked(queueDeliveryFallback).mockRejectedValueOnce(new Error('database down'));
+    await expect(processNormalizedEvent(event({ event_type: 'order_shipped' }))).rejects.toThrow('database down');
+    expect(savedStatuses()).toEqual([]);
+  });
+
+  it("messages the number that holds the customer's WhatsApp consent, not the shipping one", async () => {
+    vi.mocked(shopifyConsentForOrder).mockResolvedValueOnce({ phoneNumber: '+447911123456', state: 'SUBSCRIBED', updatedAt: now });
+    found('shipped', 'opt_in');
+    await processNormalizedEvent(event());
+    const hashes = mockSupabase.eq.mock.calls.filter(([column]) => column === 'phone_lookup_hash');
+    expect(hashes[0][1]).toBe(normalizeAndHashPhone('+447911123456').phoneLookupHash);
+  });
+
+  it("a merchant's test is sent without an opt-in, once, and never after an opt-out", async () => {
+    found('created', 'pending');
+    expect((await processNormalizedEvent(event({ source: 'test' }))).welcomeScheduled).toBe(true);
+    expect(scheduleUserMessage).toHaveBeenCalledWith(expect.objectContaining({ isTest: true }));
+    expect(scheduleOrderMessages).not.toHaveBeenCalled();
+    expect(applyConsentDecision).not.toHaveBeenCalled();
+
+    vi.mocked(scheduleUserMessage).mockClear();
+    found('created', 'opt_out');
+    expect((await processNormalizedEvent(event({ source: 'test' }))).welcomeScheduled).toBe(false);
+    expect(scheduleUserMessage).not.toHaveBeenCalled();
+  });
+});
 
 describe('processNormalizedEvent - concurrent first orders', () => {
   it('reuses the row of the insert that won instead of failing on the unique index', async () => {
