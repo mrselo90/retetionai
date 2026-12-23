@@ -1,13 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
+const merchant = vi.hoisted(() => ({ row: null as Record<string, unknown> | null }));
+
 vi.mock('../middleware/auth.js', () => ({
   authMiddleware: vi.fn(async (c: any) => c.json({ error: 'Unauthorized' }, 401)),
 }));
 
 vi.mock('@recete/shared', async (importOriginal) => ({
   ...(await importOriginal<any>()),
-  getSupabaseServiceClient: vi.fn(() => ({})),
+  getSupabaseServiceClient: vi.fn(() => {
+    const query: any = { maybeSingle: async () => ({ data: merchant.row, error: null }) };
+    for (const m of ['from', 'select', 'eq']) query[m] = () => query;
+    return query;
+  }),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
@@ -69,6 +75,27 @@ describe('POST /subscription-sync', () => {
     const res = await post({ shop: 'a.myshopify.com', subscriptionId: '1' });
     expect(res.status).toBe(404);
     expect(handleShopifyBillingWebhook).not.toHaveBeenCalled();
+  });
+
+  it('ends a plan Shopify no longer has, unless it was not billed by Shopify or just changed', async () => {
+    findShopifyIntegration.mockResolvedValue({ integration: { merchant_id: 'm-1' }, error: null });
+    handleShopifyBillingWebhook.mockResolvedValue(true);
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const active = { subscription_id: '987', subscription_status: 'active', updated_at: hourAgo };
+
+    for (const row of [
+      { ...active, subscription_id: null },
+      { ...active, subscription_status: 'trial' },
+      { ...active, updated_at: new Date().toISOString() },
+    ]) {
+      merchant.row = row;
+      expect(await (await post({ shop: 'a', inactive: true })).json()).toEqual({ ok: true, changed: false });
+    }
+    expect(handleShopifyBillingWebhook).not.toHaveBeenCalled();
+
+    merchant.row = active;
+    expect(await (await post({ shop: 'a', inactive: true })).json()).toEqual({ ok: true, changed: true });
+    expect(handleShopifyBillingWebhook).toHaveBeenCalledWith('m-1', '987', 'cancelled');
   });
 
   it('400s without a subscription id', async () => {

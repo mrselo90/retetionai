@@ -19,7 +19,7 @@
  */
 import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { normalizePhone } from './events.js';
-import { shopifyCredentialsForMerchant, shopifyGraphql } from './shopifyIntegrationLookup.js';
+import { ShopifyGraphqlError, isTransientShopifyError, shopifyCredentialsForMerchant, shopifyGraphql } from './shopifyIntegrationLookup.js';
 import { decryptPhone } from './encryption.js';
 
 export type ConsentStatus = 'opt_in' | 'opt_out' | 'pending';
@@ -150,7 +150,7 @@ export async function fetchShopifyWhatsAppConsent(
     { id: toCustomerGid(customerId) }
   );
   if (result.errors?.length) {
-    throw new Error(`Shopify consent query failed: ${result.errors.map((e) => e.message).join('; ')}`);
+    throw new ShopifyGraphqlError(200, result.errors);
   }
   const phone = result.data?.customer?.defaultPhoneNumber;
   if (!result.data?.customer) return null;
@@ -201,9 +201,10 @@ export function messagePhoneFor(
 }
 
 /**
- * An order's customer's WhatsApp consent in Shopify. Null when it can't be read
- * (no Shopify integration, no customer, Shopify error): callers then keep what
- * they have.
+ * An order's customer's WhatsApp consent in Shopify. Null when Shopify has no
+ * answer (no integration, no customer, access refused): callers then keep what
+ * they have. Throws while Shopify can't be reached: reading that as "no
+ * consent" left a customer who had said yes without their guide.
  */
 export async function shopifyConsentForOrder(input: {
   merchantId: string;
@@ -219,6 +220,7 @@ export async function shopifyConsentForOrder(input: {
       { error: error instanceof Error ? error.message : String(error), merchantId: input.merchantId },
       '[consent] Could not read Shopify WhatsApp consent'
     );
+    if (isTransientShopifyError(error)) throw error;
     return null;
   }
 }

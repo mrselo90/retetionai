@@ -17,6 +17,7 @@ import {
   logger,
   withFirstContactAiDisclosure,
   decideAutomatedSend,
+  sendWindowForMerchant,
   sendWindowStartAtOrAfter,
   recordFunnelEvent,
 } from '@recete/shared';
@@ -461,7 +462,9 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
       // Quiet hours and staleness (@recete/shared sendWindow.ts). These are
       // automated, business-initiated messages: never at night, and not days
       // late in a burst after an outage or a backdated delivery.
+      const sendWindow = await sendWindowForMerchant(merchantId);
       const sendDecision = decideAutomatedSend({
+        window: sendWindow,
         scheduledFor: new Date(scheduledFor),
         queuedAt: new Date(job.data.originallyQueuedAt ?? job.timestamp),
       });
@@ -667,9 +670,11 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         // Retrying in seconds would burn the job's attempts and fail it; wait
         // for the allowance to reset instead, without spending an attempt.
         if (sendResult.rateLimited && sendResult.retryAfterMs && token) {
-          // The worker already points at the next window opening after the
-          // reset; clamp again in case an older worker answered.
-          const resumeAt = sendWindowStartAtOrAfter(new Date(Date.now() + sendResult.retryAfterMs));
+          // retryAfterMs is when the allowance resets; that can be night in the store.
+          const resumeAt = sendWindowStartAtOrAfter(
+            new Date(Date.now() + sendResult.retryAfterMs),
+            sendWindow
+          );
           await job.moveToDelayed(resumeAt.getTime() + jitterMs(30), token);
           logger.info(
             { jobId: job.id, merchantId, retryAfterMs: sendResult.retryAfterMs, resumeAt: resumeAt.toISOString() },

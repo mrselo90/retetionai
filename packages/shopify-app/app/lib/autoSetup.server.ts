@@ -72,8 +72,7 @@ export function planAutoSetup(
   const messagingSaved = Boolean(
     persona.onboarding_settings_configured_at?.trim() ||
       persona.bot_name?.trim() ||
-      persona.whatsapp_welcome_template?.trim() ||
-      overview.settings?.notificationPhone?.trim()
+      persona.whatsapp_welcome_template?.trim()
   );
   // One-shot: the first run (auto_setup_at) settles the welcome step, whatever happened.
   const messaging = !persona.auto_setup_at && !messagingSaved;

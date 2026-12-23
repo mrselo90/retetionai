@@ -26,7 +26,11 @@ const status = (request: Request, secret = SECRET) =>
 
 describe('verifyWebhook', () => {
   it('needs only the signature: no session, no token refresh', async () => {
-    expect(await verifyWebhook(webhook(), SECRET)).toEqual({ shop: 'example.myshopify.com', topic: 'SHOP_REDACT' });
+    expect(await verifyWebhook(webhook(), SECRET)).toEqual({
+      shop: 'example.myshopify.com',
+      topic: 'SHOP_REDACT',
+      triggeredAt: null,
+    });
     expect((await verifyWebhook(webhook({ 'x-shopify-topic': 'app/uninstalled' }), SECRET)).topic).toBe('APP_UNINSTALLED');
   });
 

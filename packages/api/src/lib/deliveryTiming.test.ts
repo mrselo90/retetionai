@@ -10,6 +10,7 @@ const addCommerceEventJob = vi.hoisted(() => vi.fn(async () => ({})));
 const shopifyGraphql = vi.hoisted(() => vi.fn());
 
 vi.mock('@recete/shared', () => ({
+  ShopifyReauthRequiredError: class extends Error {},
   getShopifyAccessToken: vi.fn(async () => ({ shop: 'example.myshopify.com', accessToken: 'test-token' })),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   getSupabaseServiceClient: vi.fn(() => ({
@@ -32,7 +33,10 @@ vi.mock('@recete/shared', () => ({
   })),
 }));
 vi.mock('../queues.js', () => ({ addCommerceEventJob }));
-vi.mock('./shopifyIntegrationLookup.js', () => ({ shopifyGraphql }));
+vi.mock('./shopifyIntegrationLookup.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./shopifyIntegrationLookup.js')>()),
+  shopifyGraphql,
+}));
 
 import {
   carrierDeliveryEvent,
@@ -160,6 +164,16 @@ describe('handleFulfillmentEventWebhook', () => {
       payload: { order: { delivered_at: '2026-10-22T15:30:00Z', delivery_source: 'carrier' } },
     });
     expect((addCommerceEventJob.mock.calls[0] as any)[1]).toEqual({ delayMs: 0 });
+  });
+
+  it('a throttled answer fails the webhook, so Shopify sends the delivery again', async () => {
+    shopifyGraphql.mockResolvedValue({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+    await expect(
+      handleFulfillmentEventWebhook({
+        integration: { id: 'i1', merchant_id: 'm1', auth_data: {} },
+        body: { id: 1, status: 'delivered', order_id: 5001 },
+      })
+    ).rejects.toThrow('Throttled');
   });
 
   it('ignores an order we never stored', async () => {

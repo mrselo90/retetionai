@@ -255,6 +255,35 @@ export async function registerRecipeProduct(
   });
 }
 
+/**
+ * Frees the plan's product slots of products Recete no longer has. The limit
+ * counts these rows, and nothing removed them when a product's setup was
+ * reset, so its slot was gone for good.
+ */
+export async function releaseRecipeProducts(
+  shopDomain: string,
+  which: { externalProductId: string } | { notIn: string[]; createdBefore: Date } | "all",
+) {
+  const { id: shopId } = await ensureShop(shopDomain);
+  const { count } = await prisma.product.deleteMany({
+    where: {
+      shopId,
+      ...(which === "all"
+        ? {}
+        : "externalProductId" in which
+          ? { externalProductId: which.externalProductId }
+          : { externalProductId: { notIn: which.notIn }, createdAt: { lt: which.createdBefore } }),
+    },
+  });
+  if (count > 0) {
+    await prisma.usageTracker.updateMany({
+      where: { shopId },
+      data: { recipesCreatedCount: await prisma.product.count({ where: { shopId } }) },
+    });
+  }
+  return count;
+}
+
 export async function syncShopBillingState(params: {
   shopDomain: string;
   planType: PlanType;

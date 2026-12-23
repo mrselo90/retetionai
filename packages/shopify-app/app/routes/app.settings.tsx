@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from 'react-router';
-import { Form, useActionData, useLoaderData, useNavigation, useSubmit } from 'react-router';
+import { Form, useActionData, useFetcher, useLoaderData, useNavigation, useSubmit } from 'react-router';
 import { SaveBar } from '@shopify/app-bridge-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boundary } from '@shopify/shopify-app-react-router/server';
@@ -8,18 +8,21 @@ import { shellSetupProgress, useAppBootstrapData } from './app';
 import { PlanGate } from '../components/PlanGate';
 import {
   deleteMerchantDataFromAdminPanel,
+  downloadCustomerDataExport,
+  fetchCustomerDataExports,
   fetchMerchantGuardrails,
   fetchMerchantMultiLangSettings,
   fetchMerchantOverviewFromRequest,
   fetchMerchantSettings,
   settle,
   updateMerchantGuardrails,
+  type CustomerDataExport,
   type MerchantGuardrail,
   type MerchantSettingsRecord,
   type ShopifyMerchantOverview,
 } from '../platform.server';
 import { AppPage, SectionCard, StatusBadge } from '../components/shell-ui';
-import { getPlanSnapshotByDomain } from '../services/planService.server';
+import { getPlanSnapshotByDomain, releaseRecipeProducts } from '../services/planService.server';
 import { GROWTH_MONTHLY_PLAN } from '../services/planDefinitions';
 import { persistMessagingSetup } from '../lib/persistMessagingSetup';
 import { useActionToast } from '../lib/appBridge';
@@ -168,6 +171,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     merchantSettingsResult,
     multiLangResult,
     guardrailsResult,
+    dataExportsResult,
     plan,
   ] = await Promise.all([
     settle<ShopifyMerchantOverview>(fetchMerchantOverviewFromRequest(request), {
@@ -203,6 +207,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       system_guardrails: [],
       custom_guardrails: [],
     }),
+    settle<CustomerDataExport[]>(fetchCustomerDataExports(request), []),
     getPlanSnapshotByDomain(session.shop),
   ]);
 
@@ -224,6 +229,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     managedPricingUrl: getManagedPricingUrl(session.shop),
     multiLang: multiLangResult.value.settings,
     guardrails: guardrailsResult.value,
+    dataExports: dataExportsResult.value,
     plan,
     dataUnavailable,
   };
@@ -235,7 +241,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = String(formData.get('intent') || '').trim();
 
   try {
+    if (intent === 'download-data-export') {
+      const id = String(formData.get('export_id') || '').trim();
+      return { ok: true, intent, dataExport: { id, file: await downloadCustomerDataExport(request, id) } };
+    }
+
     if (intent === 'save-core') {
+      const notificationPhone = String(formData.get('notification_phone') || '').trim();
+      // Without a country code the alert would go to a Turkish number.
+      if (notificationPhone && !/^(\+|00)/.test(notificationPhone)) {
+        return {
+          ok: false,
+          intent,
+          error: 'Start the notification phone with its country code, e.g. +44 7911 123456.',
+        } satisfies ActionResult;
+      }
       const enabledLangs = parseLanguageList(String(formData.get('enabled_langs') || '')).filter(
         Boolean
       );
@@ -253,7 +273,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           null,
         emoji: formData.get('emoji') === 'on',
         aiVisionEnabled: formData.get('ai_vision_enabled') === 'on',
-        notificationPhone: String(formData.get('notification_phone') || '').trim() || null,
+        notificationPhone: notificationPhone || null,
         welcomeTemplate: String(formData.get('whatsapp_welcome_template') || '').trim() || null,
         messageSendMode:
           String(formData.get('message_send_mode') || 'always').trim() === 'all_products_required'
@@ -326,6 +346,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       }
 
       const result = await deleteMerchantDataFromAdminPanel(session.shop);
+      await releaseRecipeProducts(session.shop, 'all');
       return {
         ok: true,
         intent,
@@ -647,6 +668,7 @@ export default function SettingsPage() {
               <s-text-field
                 label="Notification phone"
                 name="notification_phone"
+                details="Gets a WhatsApp message from your linked number when a customer needs a person. Include the country code."
                 value={formState.notification_phone}
                 onInput={(event) => {
                   const value = fieldValue(event);
@@ -989,6 +1011,8 @@ export default function SettingsPage() {
         </s-stack>
       </SectionCard>
 
+      {data.dataExports.length > 0 ? <CustomerDataRequests exports={data.dataExports} /> : null}
+
       <SectionCard
         title="Delete store data"
         subtitle="Permanently remove your store's data from Recete. Rarely needed."
@@ -1036,6 +1060,56 @@ export default function SettingsPage() {
         )}
       </SectionCard>
     </AppPage>
+  );
+}
+
+/** Customers who asked, through Shopify, for the data held about them. */
+function CustomerDataRequests({ exports }: { exports: CustomerDataExport[] }) {
+  const fetcher = useFetcher<{ ok: boolean; error?: string; dataExport?: { id: string; file: unknown } }>();
+  const result = fetcher.data;
+
+  useEffect(() => {
+    if (!result?.dataExport) return;
+    const { id, file } = result.dataExport;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `customer-data-${id.slice(0, 8)}.json`;
+    link.click();
+    // Revoking at once can cancel the download.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }, [result]);
+
+  return (
+    <SectionCard
+      id="data-requests"
+      title="Customer data requests"
+      subtitle="These customers asked for the data held about them. Send each file to the customer within 30 days."
+    >
+      <s-stack gap="base">
+        {result && !result.ok ? (
+          <s-banner tone="critical">
+            <s-paragraph>{result.error || 'Could not download the file.'}</s-paragraph>
+          </s-banner>
+        ) : null}
+        {exports.map((item) => (
+          <s-grid key={item.id} gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+            <s-text>
+              Requested {new Date(item.requested_at).toISOString().slice(0, 10)}
+              {item.status === 'downloaded' ? ' (downloaded)' : ''}
+            </s-text>
+            <s-button
+              loading={fetcher.state !== 'idle' && fetcher.formData?.get('export_id') === item.id}
+              onClick={() =>
+                fetcher.submit({ intent: 'download-data-export', export_id: item.id }, { method: 'post' })
+              }
+            >
+              Download
+            </s-button>
+          </s-grid>
+        ))}
+      </s-stack>
+    </SectionCard>
   );
 }
 

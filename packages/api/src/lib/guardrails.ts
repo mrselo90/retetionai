@@ -676,14 +676,14 @@ export async function escalateToHuman(
     // 4. Notify merchant (non-blocking — failure should not break the conversation flow)
     await notifyMerchantOfEscalation({
       merchantId: user.merchant_id,
-      customerName: user.name || 'Bilinmeyen Müşteri',
+      customerName: user.name || null,
       customerPhone,
       conversationId,
       triggerMessage: message,
       reason,
     });
 
-    console.log(`[Escalation] ✅ Conversation ${conversationId} marked as human, merchant notified`);
+    console.log(`[Escalation] ✅ Conversation ${conversationId} marked as human`);
   } catch (error) {
     // Don't block the bot — log the error but continue
     console.error('[Escalation] DB update or notification failed:', error);

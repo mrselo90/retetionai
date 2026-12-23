@@ -10,6 +10,7 @@ import {
   fetchMerchantOverviewFromRequest,
   fetchWhatsAppConnection,
   syncActiveSubscriptionToPlatform,
+  syncEndedSubscriptionToPlatform,
   syncShopInstall,
 } from '../platform.server';
 /**
@@ -177,6 +178,22 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   try {
     let overview = await fetchMerchantOverviewFromRequest(request);
+
+    // The reverse of the repair below: the plan ended in Shopify and the webhook
+    // was missed, so the store kept its service without paying. Only on
+    // Shopify's own answer, never when its billing call failed.
+    if (billingState && !hasActivePayment && isBillingReady(overview.merchant.subscription_status)) {
+      try {
+        const { changed } = await syncEndedSubscriptionToPlatform(session.shop);
+        if (changed) overview = await fetchMerchantOverviewFromRequest(request);
+      } catch (syncError) {
+        console.error('[app-bootstrap] ended subscription sync failed', {
+          shop: session.shop,
+          error: syncError instanceof Response ? syncError.status : String(syncError),
+        });
+      }
+    }
+
     const shop = requestUrl.searchParams.get('shop') || overview.shop;
     const billingApproved =
       hasActivePayment || isBillingReady(overview.merchant.subscription_status);

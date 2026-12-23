@@ -43,6 +43,9 @@ vi.mock('@recete/shared', () => ({
 vi.mock('./dataDeletion.js', () => ({ permanentlyDeleteMerchantData: vi.fn() }));
 vi.mock('./shopifyIntegrationLookup.js', () => ({ findShopifyIntegration: vi.fn() }));
 vi.mock('./phoneLookup.js', () => ({ normalizeAndHashPhone: vi.fn() }));
+const notifyMerchantOfDataRequest = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('./notifications.js', () => ({ notifyMerchantOfDataRequest }));
+vi.mock('./cache.js', () => ({ invalidateMerchantOverviewCache: vi.fn(async () => undefined) }));
 vi.mock('./dataExport.js', () => ({ exportUserData: vi.fn(async (id: string) => ({ user: id })) }));
 
 import { processShopifyGdprJob } from './shopifyGdprJobs.js';
@@ -97,8 +100,29 @@ describe('Shopify GDPR jobs', () => {
     await processShopifyGdprJob('j1', 'customers_data_request', payload, 'm1');
     const exportInsert = db.inserts.find((insert) => insert.table === 'gdpr_exports');
     expect(exportInsert?.rows).toEqual([
-      expect.objectContaining({ user_id: 'u1', payload: { user: 'u1' } }),
-      expect.objectContaining({ user_id: 'u2', payload: { user: 'u2' } }),
+      expect.objectContaining({ user_id: 'u1', payload: expect.objectContaining({ user: 'u1', order_events: [] }) }),
+      expect.objectContaining({ user_id: 'u2', payload: expect.objectContaining({ user: 'u2' }) }),
     ]);
+  });
+
+  it('a data request without a matching user still leaves the merchant an answer, and tells them', async () => {
+    db.users = [];
+    await processShopifyGdprJob('j1', 'customers_data_request', payload, 'm1');
+    expect(db.inserts.find((insert) => insert.table === 'gdpr_exports')?.rows).toEqual([
+      expect.objectContaining({
+        user_id: null,
+        payload: { customer: { shopify_customer_id: '42', email: 'a@example.com', phone: null }, order_events: [] },
+      }),
+    ]);
+    expect(notifyMerchantOfDataRequest).toHaveBeenCalledWith('m1');
+  });
+
+  it('a redact without a matching user still erases their order events and exports', async () => {
+    db.users = [];
+    await processShopifyGdprJob('j1', 'customers_redact', payload, 'm1');
+    const erased = db.calls.map((call) => `${call.table} ${JSON.stringify(call.filters.at(-1)?.[2])}`);
+    expect(erased).toContain('external_events {"customer":{"shopify_customer_id":"42"}}');
+    expect(erased).toContain('external_events {"customer":{"email":"a@example.com"}}');
+    expect(erased).toContain('gdpr_exports {"customer":{"shopify_customer_id":"42"}}');
   });
 });

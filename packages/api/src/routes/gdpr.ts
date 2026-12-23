@@ -11,6 +11,7 @@ import { exportMerchantData, exportUserData } from '../lib/dataExport.js';
 import { processShopifyGdprJob, type ShopifyGdprJobType } from '../lib/shopifyGdprJobs.js';
 import { permanentlyDeleteMerchantData, permanentlyDeleteUserData } from '../lib/dataDeletion.js';
 import { validateBody, validateParams } from '../middleware/validation.js';
+import { invalidateMerchantOverviewCache } from '../lib/cache.js';
 import { logPersonalDataAccess } from '../lib/personalDataAudit.js';
 import { z } from 'zod';
 
@@ -117,6 +118,22 @@ gdpr.get('/exports/:id', validateParams(gdprExportIdSchema), async (c) => {
       return c.json({ error: 'GDPR export not found' }, 404);
     }
 
+    logPersonalDataAccess({
+      merchantId,
+      authMethod: c.get('authMethod') as 'jwt' | 'shopify' | 'internal' | undefined,
+      route: '/api/gdpr/exports/:id',
+      action: 'export',
+      resource: 'gdpr_export',
+      recordCount: 1,
+    });
+    // Closes the request in the app; the file can still be downloaded again.
+    await supabase
+      .from('gdpr_exports')
+      .update({ status: 'downloaded', updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('merchant_id', merchantId);
+    await invalidateMerchantOverviewCache(merchantId).catch(() => undefined);
+
     return c.json({ export: gdprExport });
   } catch (error) {
     return c.json(
@@ -187,6 +204,8 @@ gdpr.post('/jobs/:id/process', validateParams(gdprJobIdSchema), async (c) => {
           processed_at: completedAt,
           updated_at: completedAt,
           last_error: null,
+          // Done: the job no longer needs the customer's e-mail and phone.
+          payload: { shop_domain: (job.payload as { shop_domain?: string } | null)?.shop_domain ?? null },
         })
         .eq('id', id)
         .eq('merchant_id', merchantId);

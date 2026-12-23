@@ -34,6 +34,7 @@ import {
   getShopifyAccessToken,
   buildApiOwnedShopifyAuthData,
   ShopifyReauthRequiredError,
+  ShopifyUnavailableError,
 } from './shopifyToken';
 
 const SHOP = 'shop-a.myshopify.com';
@@ -100,6 +101,14 @@ describe('getShopifyAccessToken', () => {
         auth_data: { shop: SHOP, access_token: 'shpat_dead', expires_at: inMinutes(-10) },
       })
     ).rejects.toBeInstanceOf(ShopifyReauthRequiredError);
+  });
+
+  it('does not ask for re-authorization when the app only fails for now', async () => {
+    const expired = { shop: SHOP, access_token: 'shpat_dead', expires_at: inMinutes(-10) };
+    vi.stubGlobal('fetch', respond(503, { error: 'unavailable' }));
+    await expect(getShopifyAccessToken({ id: 'int-1', auth_data: expired })).rejects.toBeInstanceOf(ShopifyUnavailableError);
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('ECONNREFUSED'))));
+    await expect(getShopifyAccessToken({ id: 'int-1', auth_data: expired })).rejects.toBeInstanceOf(ShopifyUnavailableError);
   });
 
   it('falls back to a non-expiring stored token when the app has no session', async () => {

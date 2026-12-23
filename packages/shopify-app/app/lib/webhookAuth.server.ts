@@ -15,7 +15,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export async function verifyWebhook(
   request: Request,
   secret = process.env.SHOPIFY_API_SECRET || ""
-): Promise<{ shop: string; topic: string }> {
+): Promise<{ shop: string; topic: string; triggeredAt: Date | null }> {
   if (request.method !== "POST") throw new Response(null, { status: 405 });
 
   const hmac = request.headers.get("x-shopify-hmac-sha256");
@@ -37,5 +37,10 @@ export async function verifyWebhook(
   }
 
   // The library's form: "shop/redact" -> "SHOP_REDACT".
-  return { shop, topic: topic.toUpperCase().replace(/[/.]/g, "_") };
+  const triggered = Date.parse(request.headers.get("x-shopify-triggered-at") ?? "");
+  return {
+    shop,
+    topic: topic.toUpperCase().replace(/[/.]/g, "_"),
+    triggeredAt: Number.isFinite(triggered) ? new Date(triggered) : null,
+  };
 }

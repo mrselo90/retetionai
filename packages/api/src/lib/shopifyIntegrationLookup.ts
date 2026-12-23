@@ -1,4 +1,4 @@
-import { getShopifyAccessToken, getSupabaseServiceClient, shopifyAdminGraphqlUrl } from '@recete/shared';
+import { ShopifyReauthRequiredError, getShopifyAccessToken, getSupabaseServiceClient, shopifyAdminGraphqlUrl } from '@recete/shared';
 
 type ServiceClient = ReturnType<typeof getSupabaseServiceClient>;
 
@@ -69,7 +69,7 @@ export async function findShopifyIntegration(
 
 /** Shop and a fresh Admin API token for the merchant's active Shopify integration, or null without one. */
 export async function shopifyCredentialsForMerchant(client: ServiceClient, merchantId: string) {
-  const { data: integration } = await client
+  const { data: integration, error } = await client
     .from('integrations')
     .select('id, auth_data')
     .eq('merchant_id', merchantId)
@@ -78,8 +78,41 @@ export async function shopifyCredentialsForMerchant(client: ServiceClient, merch
     .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) throw new Error(`Shopify integration lookup failed: ${error.message}`);
   if (!integration) return null;
   return getShopifyAccessToken(integration);
+}
+
+type GraphqlErrors = Array<{ message: string; extensions?: { code?: string } }>;
+
+/** Shopify answered a query with an error status, or with `errors` in the body. */
+export class ShopifyGraphqlError extends Error {
+  constructor(
+    readonly status: number,
+    readonly errors: GraphqlErrors = []
+  ) {
+    super(`Shopify GraphQL ${status}${errors.length ? `: ${errors.map((e) => e.message).join('; ')}` : ''}`);
+    this.name = 'ShopifyGraphqlError';
+  }
+}
+
+const TRANSIENT_CODES = new Set(['THROTTLED', 'INTERNAL_SERVER_ERROR', 'TIMEOUT']);
+
+/**
+ * Whether asking Shopify again later can help. A refusal (uninstalled, missing
+ * scope, unknown field) is final; an outage, throttling or a dropped
+ * connection is not, and must not be read as "nothing there".
+ */
+export function isTransientShopifyError(error: unknown): boolean {
+  if (error instanceof ShopifyReauthRequiredError) return false;
+  if (error instanceof ShopifyGraphqlError) {
+    return (
+      error.status === 429 ||
+      error.status >= 500 ||
+      error.errors.some((e) => TRANSIENT_CODES.has(e.extensions?.code ?? ''))
+    );
+  }
+  return true;
 }
 
 export async function shopifyGraphql<T>(
@@ -95,6 +128,6 @@ export async function shopifyGraphql<T>(
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`Shopify GraphQL ${response.status}`);
-  return (await response.json()) as { data?: T; errors?: Array<{ message: string; extensions?: { code?: string } }> };
+  if (!response.ok) throw new ShopifyGraphqlError(response.status);
+  return (await response.json()) as { data?: T; errors?: GraphqlErrors };
 }

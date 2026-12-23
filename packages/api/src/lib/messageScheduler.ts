@@ -5,6 +5,7 @@
 
 import {
   automatedSendTime,
+  sendWindowForMerchant,
   getSupabaseServiceClient,
   MAX_SEND_BACKDATE_MS,
   STALE_SEND_CUTOFF_MS,
@@ -120,7 +121,9 @@ export async function scheduleUserMessage(
   }
 
   // Automated messages wait for the daytime send window (sendWindow.ts).
-  const executeAt = options.isTest ? options.scheduledFor : automatedSendTime(options.scheduledFor, now);
+  const executeAt = options.isTest
+    ? options.scheduledFor
+    : automatedSendTime(options.scheduledFor, now, await sendWindowForMerchant(options.merchantId));
 
   // Create scheduled task in database
   const { data: task, error: taskError } = await serviceClient

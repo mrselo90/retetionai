@@ -1678,7 +1678,7 @@
           },
           {
             "q": "What time are messages sent?",
-            "a": "Automatic messages go out between 09:00 and 20:00 Istanbul time (UTC+3), for every store. You cannot change this yet. Answers to a customer's own message can be sent at any time."
+            "a": "Automatic messages go out between 09:00 and 20:00 in your store's timezone, which Recete reads from your Shopify settings. You cannot change these hours yet. Answers to a customer's own message can be sent at any time."
           },
           {
             "q": "What if the carrier never reports the delivery?",

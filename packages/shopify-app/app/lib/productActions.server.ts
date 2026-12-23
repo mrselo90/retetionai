@@ -9,6 +9,7 @@ import {
   resetMerchantProductKnowledge,
   scrapeMerchantProduct,
 } from '../platform.server';
+import { releaseRecipeProducts } from '../services/planService.server';
 import { authenticateEmbeddedAdmin } from './embeddedAuth.server';
 import { dismissBulkDraft, startBulkDraft, startBulkPrepare } from './bulkDraft.server';
 import { getActionErrorMessage, persistProductSetup } from './productSetup.server';
@@ -370,6 +371,9 @@ export async function handleProductAction(request: Request): Promise<ActionResul
         }
 
         await deleteMerchantProduct(request, productId);
+        if (selectedProductId) {
+          await releaseRecipeProducts(session.shop, { externalProductId: selectedProductId });
+        }
         return {
           ok: true,
           intent,

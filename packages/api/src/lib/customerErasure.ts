@@ -166,6 +166,17 @@ export async function eraseCustomerRecords(
     );
   }
 
+  // Data-request exports without a user row (user_id null) name them in the payload.
+  for (const customer of [
+    ...customerIds.map((shopify_customer_id) => ({ shopify_customer_id })),
+    ...emails.map((email) => ({ email })),
+  ]) {
+    mustSucceed(
+      'gdpr_exports by customer',
+      await supabase.from('gdpr_exports').delete().eq('merchant_id', merchantId).contains('payload', { customer })
+    );
+  }
+
   for (const customerId of customerIds) {
     mustSucceed(
       'external_events by customer id',

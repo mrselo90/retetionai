@@ -64,15 +64,11 @@ function hasNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function hasSavedMessagingConfiguration(
-  settings?: PersonaSettings | null,
-  notificationPhone?: string | null
-) {
+function hasSavedMessagingConfiguration(settings?: PersonaSettings | null) {
   return Boolean(
     hasNonEmptyString(settings?.onboarding_settings_configured_at) ||
     hasNonEmptyString(settings?.bot_name) ||
-    hasNonEmptyString(settings?.whatsapp_welcome_template) ||
-    hasNonEmptyString(notificationPhone)
+    hasNonEmptyString(settings?.whatsapp_welcome_template)
   );
 }
 
@@ -91,10 +87,7 @@ export function getSetupProgress(
     ? allProducts
     : productsBeyondPreview(allProducts, overview.preview?.draftKeys);
   const hasProducts = productCount > 0;
-  const hasMessagingConfigured = hasSavedMessagingConfiguration(
-    overview.settings?.personaSettings,
-    overview.settings?.notificationPhone
-  );
+  const hasMessagingConfigured = hasSavedMessagingConfiguration(overview.settings?.personaSettings);
   const hasOrders = (overview.metrics.totalOrders || 0) > 0;
 
   const whatsappUnknown = Boolean(whatsapp?.unknown);

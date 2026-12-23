@@ -173,6 +173,8 @@ export interface ShopifyMerchantOverview {
   }>;
   /** Shopify product ids drafted in the pre-plan preview (older API builds omit it). */
   preview?: { draftKeys: string[] };
+  /** Customers' data requests the merchant has not downloaded yet. */
+  openDataRequests?: number;
 }
 
 export interface MerchantSettingsRecord {
@@ -521,6 +523,15 @@ export async function syncShopInstall(session: {
  * for when it was missed. Only ever marks the merchant active.
  */
 export async function syncActiveSubscriptionToPlatform(shop: string, subscriptionId: string) {
+  return syncSubscription({ shop, subscriptionId });
+}
+
+/** Shopify has no active subscription for the shop; `changed`: the platform still thought so. */
+export async function syncEndedSubscriptionToPlatform(shop: string) {
+  return (await syncSubscription({ shop, inactive: true })) as { changed?: boolean };
+}
+
+async function syncSubscription(body: { shop: string; subscriptionId?: string; inactive?: boolean }) {
   const response = await fetch(
     `${getRequiredEnv('PLATFORM_API_URL').replace(/\/$/, '')}/api/integrations/shopify/subscription-sync`,
     {
@@ -530,7 +541,7 @@ export async function syncActiveSubscriptionToPlatform(shop: string, subscriptio
         'X-Internal-Secret':
           process.env.PLATFORM_INTERNAL_SECRET?.trim() || getRequiredEnv('INTERNAL_SERVICE_SECRET'),
       },
-      body: JSON.stringify({ shop, subscriptionId }),
+      body: JSON.stringify(body),
       signal: platformSignal(),
     }
   );
@@ -902,6 +913,28 @@ export async function fetchMerchantAddons(request: Request) {
 // Shopify app subscription next to the Managed Pricing plan, with an approval
 // that returned outside the admin and was never confirmed; the API now refuses
 // those routes (409).
+
+export interface CustomerDataExport {
+  id: string;
+  status: string;
+  requested_at: string;
+}
+
+/** Customers' data requests passed on by Shopify (customers/data_request). */
+export async function fetchCustomerDataExports(request: Request) {
+  const { exports } = (await internalMerchantRequest(request, '/api/gdpr/exports')) as {
+    exports: CustomerDataExport[];
+  };
+  return exports;
+}
+
+export async function downloadCustomerDataExport(request: Request, id: string) {
+  const { export: file } = (await internalMerchantRequest(
+    request,
+    `/api/gdpr/exports/${encodeURIComponent(id)}`
+  )) as { export: { payload: unknown } };
+  return file.payload;
+}
 
 export async function deleteMerchantDataFromAdminPanel(shopDomain: string) {
   const baseUrl = getRequiredEnv('PLATFORM_API_URL').replace(/\/$/, '');

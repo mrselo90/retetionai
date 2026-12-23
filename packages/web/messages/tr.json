@@ -1678,7 +1678,7 @@
           },
           {
             "q": "Mesajlar hangi saatlerde gönderilir?",
-            "a": "Otomatik mesajlar tüm mağazalar için İstanbul saatiyle 09.00 ile 20.00 arasında gönderilir. Bu saatler şimdilik değiştirilemez. Müşterinin kendi mesajına yanıt ise her saatte gidebilir."
+            "a": "Otomatik mesajlar mağazanızın saat dilimine göre 09.00 ile 20.00 arasında gönderilir. Recete saat dilimini Shopify ayarlarınızdan alır. Bu saatler şimdilik değiştirilemez. Müşterinin kendi mesajına yanıt ise her saatte gidebilir."
           },
           {
             "q": "Kargo firması teslimatı bildirmezse ne olur?",

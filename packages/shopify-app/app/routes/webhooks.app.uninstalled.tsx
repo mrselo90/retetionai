@@ -4,12 +4,25 @@ import db from "../db.server";
 import { forwardWebhookToPlatform } from "../platform.server";
 import { syncShopUninstalled } from "../services/billingUsage.server";
 import { isUninstallForwardDone } from "../lib/webhookForward";
+import { isAppInstalled } from "../lib/offlineToken.server";
+
+/** Older than this, the webhook is a retry and the store may be back. */
+const RETRY_AFTER_MS = 2 * 60_000;
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const forwardRequest = request.clone();
-  const { shop, topic } = await verifyWebhook(request);
+  const { shop, topic, triggeredAt } = await verifyWebhook(request);
 
   console.log(`Received ${topic} webhook for ${shop}`);
+
+  // Shopify retries for hours. A merchant who reinstalled meanwhile must not
+  // lose the new install to the old uninstall. If Shopify can't be asked, this
+  // throws and the webhook is retried.
+  if (triggeredAt && Date.now() - triggeredAt.getTime() > RETRY_AFTER_MS && (await isAppInstalled(shop))) {
+    console.warn(`[app-uninstalled] ignored a late webhook: ${shop} has the app installed again`);
+    return new Response(null, { status: 200 });
+  }
+
   await syncShopUninstalled(shop);
 
   let forwardFailed = false;
