@@ -130,7 +130,11 @@ export function normalizeShopifyEvent(
     // When it was handed to the carrier (from fulfillments)
     let shippedAt: string | undefined;
     if (eventType === 'order_shipped') {
-      const fulfilled = (order.fulfillments || []).find((f: any) => (f.status || '').toString() === 'success');
+      // The last parcel: counting from the first one could assume a split order
+      // delivered while the rest had only just left.
+      const fulfilled = (order.fulfillments || [])
+        .filter((f: any) => (f.status || '').toString() === 'success')
+        .sort((a: any, b: any) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))[0];
       shippedAt = fulfilled?.created_at || fulfilled?.updated_at || order.updated_at || undefined;
     }
 

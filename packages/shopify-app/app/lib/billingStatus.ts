@@ -11,6 +11,11 @@ export function normalizeSubscriptionStatus(status?: string | null): string {
     .toLowerCase();
 }
 
+/** The store had a plan and it ended; a fresh install is on "trial" instead. */
+export function isPlanEnded(status?: string | null): boolean {
+  return ['cancelled', 'expired'].includes(normalizeSubscriptionStatus(status));
+}
+
 export function isBillingReady(status?: string | null): boolean {
   return BILLING_READY_STATUSES.has(normalizeSubscriptionStatus(status));
 }

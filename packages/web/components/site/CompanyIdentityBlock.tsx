@@ -30,7 +30,7 @@ export function CompanyIdentityBlock({
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#0A3D2E]/70">
             Registered Company
           </p>
-          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#0A3D2E] sm:text-3xl">
+          <h2 className="!mt-2 !text-2xl !font-semibold tracking-tight text-[#0A3D2E] sm:!text-3xl">
             {companyFacts.legalName}
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-700 sm:text-[15px]">
@@ -38,7 +38,8 @@ export function CompanyIdentityBlock({
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Beside another column (compact) four across is too narrow for the e-mail. */}
+        <div className={`grid gap-3 sm:grid-cols-2 ${compact ? '' : 'lg:grid-cols-4'}`}>
           <div className="rounded-2xl border border-black/5 bg-white px-4 py-3">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">Registered office</p>
             <p className="mt-2 text-sm font-medium leading-6 text-zinc-800">{companyFacts.address}</p>

@@ -123,7 +123,6 @@ export interface ShopifyMerchantOverview {
     responseRate: number;
   };
   analytics: {
-    avgSentiment: number;
     returnRate: number;
     preventedReturns: number;
     totalConversations: number;

@@ -319,9 +319,11 @@ function SetupOverview({
 
   return (
     <ShellPage
-      title={setupComplete ? 'Recete is ready' : 'Welcome to Recete'}
+      title={progress.planEnded ? 'Your plan has ended' : setupComplete ? 'Recete is ready' : 'Welcome to Recete'}
       subtitle={
-        setupComplete
+        progress.planEnded
+          ? 'Choose a plan to start messaging your customers again.'
+          : setupComplete
           ? 'Setup is complete. You can now run daily operations.'
           : 'A few minutes to start helping customers after delivery.'
       }
@@ -370,7 +372,25 @@ function SetupOverview({
 
       {/* Until the required steps are done this is Shopify's Setup guide pattern
           (App Home composition); afterwards the live summary card. */}
-      {setupComplete ? (
+      {progress.planEnded ? (
+        <SectionCard
+          title="Pick up where you left off"
+          subtitle="Your products, settings and conversations are still here."
+          badge={<s-badge tone="warning">No active plan</s-badge>}
+        >
+          <s-stack gap="base">
+            <s-paragraph>
+              Recete has stopped sending guides and answering customers. It starts again as soon as
+              you approve a plan.
+            </s-paragraph>
+            <s-stack direction="inline">
+              <s-button variant="primary" onClick={() => navigate('/app/billing')}>
+                Choose a plan
+              </s-button>
+            </s-stack>
+          </s-stack>
+        </SectionCard>
+      ) : setupComplete ? (
         <SectionCard
           title={progress.hasWhatsApp ? 'Recete is live' : 'Setup complete'}
           subtitle={
@@ -407,7 +427,7 @@ function SetupOverview({
       {/* Before the plan: what Recete writes for this store's own products, and
           answers to the merchant's test questions (metered by the API). The
           static example is the fallback when there is nothing to draft from. */}
-      {!progress.hasBilling ? <PreviewCard fallback={<HowItWorksCard />} /> : null}
+      {!progress.hasBilling && !progress.planEnded ? <PreviewCard fallback={<HowItWorksCard />} /> : null}
 
       {/* Once WhatsApp is linked a store can try the real message at any point
           of setup; the optional "Run a test order" step covers it otherwise. */}

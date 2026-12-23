@@ -9,7 +9,7 @@ export default function AboutPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#0A3D2E]/70">
             About RECETE LTD
           </p>
-          <h1 className="mt-3 max-w-3xl text-4xl font-semibold tracking-tight text-[#0A3D2E] sm:text-5xl">
+          <h1 className="!mt-3 max-w-3xl !text-4xl !font-semibold tracking-tight text-[#0A3D2E] sm:!text-5xl">
             We build WhatsApp-first post-purchase support for modern commerce brands.
           </h1>
           <p className="mt-5 max-w-3xl text-base leading-8 text-zinc-700">
@@ -20,7 +20,7 @@ export default function AboutPage() {
 
           <div className="mt-10 grid gap-6 lg:grid-cols-[1.2fr_.8fr]">
             <section className="rounded-[28px] border border-black/5 bg-[#fcfbf5] p-6 sm:p-7">
-              <h2 className="text-2xl font-semibold tracking-tight text-[#0A3D2E]">What we do</h2>
+              <h2 className="!text-2xl !font-semibold tracking-tight text-[#0A3D2E]">What we do</h2>
               <div className="mt-5 space-y-5 text-sm leading-7 text-zinc-700 sm:text-[15px]">
                 <p>
                   We provide a merchant platform that combines product knowledge, structured facts, order-aware

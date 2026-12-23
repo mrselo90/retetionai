@@ -1,4 +1,4 @@
-import { isBillingReady } from './billingStatus';
+import { isBillingReady, isPlanEnded } from './billingStatus';
 import { productsBeyondPreview } from './preview';
 import type { ShopifyMerchantOverview } from '../platform.server';
 
@@ -44,6 +44,8 @@ export type SetupWhatsApp =
 
 export type SetupProgress = {
   hasBilling: boolean;
+  /** No plan now, but there was one: not a new store. */
+  planEnded: boolean;
   hasWhatsApp: boolean;
   whatsappRequired: boolean;
   /** The WhatsApp status could not be read. */
@@ -110,6 +112,7 @@ export function getSetupProgress(
 
   return {
     hasBilling,
+    planEnded: !hasBilling && isPlanEnded(overview.merchant.subscription_status),
     hasWhatsApp,
     whatsappRequired,
     whatsappUnknown,

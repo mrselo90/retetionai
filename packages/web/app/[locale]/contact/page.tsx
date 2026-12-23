@@ -9,17 +9,17 @@ export default function ContactPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#0A3D2E]/70">
             Contact
           </p>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight text-[#0A3D2E] sm:text-5xl">
+          <h1 className="!mt-3 !text-4xl !font-semibold tracking-tight text-[#0A3D2E] sm:!text-5xl">
             Reach RECETE LTD directly.
           </h1>
-          <p className="mt-5 max-w-3xl text-base leading-8 text-zinc-700">
+          <p className="!mt-5 max-w-3xl text-base leading-8 text-zinc-700">
             If you need commercial information, legal details, data protection clarification, or product support
             questions about the Recete platform, use the contact details below.
           </p>
 
           <div className="mt-10 grid gap-6 lg:grid-cols-[.95fr_1.05fr]">
             <section className="rounded-[28px] border border-black/5 bg-[#fcfbf5] p-6 sm:p-7">
-              <h2 className="text-2xl font-semibold tracking-tight text-[#0A3D2E]">Direct channels</h2>
+              <h2 className="!text-2xl !font-semibold tracking-tight text-[#0A3D2E]">Direct channels</h2>
               <div className="mt-6 space-y-5 text-sm leading-7 text-zinc-700 sm:text-[15px]">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">General</p>
