@@ -17,6 +17,8 @@ import {
 type CommerceEventJobData = {
   externalEventId: string;
   merchantId: string;
+  /** How often the sweeper has queued it again (sweepers.ts). */
+  sweeps?: number;
 };
 
 const COMMERCE_EVENTS_QUEUE = 'commerce-events';

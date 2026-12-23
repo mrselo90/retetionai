@@ -17,6 +17,7 @@
 import { getShopifyAccessToken, getSupabaseServiceClient, logger } from '@recete/shared';
 import { generateIdempotencyKey, type NormalizedEvent } from './events.js';
 import { addCommerceEventJob } from '../queues.js';
+import { requeueUnprocessedEvent } from './externalEventQueue.js';
 import { shopifyGraphql } from './shopifyIntegrationLookup.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -71,6 +72,13 @@ export function carrierDeliveryEvent(stored: NormalizedEvent, happenedAt: string
 /** Stores an event and queues it for processing, now or after `delayMs`. */
 async function storeAndQueue(event: NormalizedEvent, uniqueId: string, delayMs = 0) {
   const serviceClient = getSupabaseServiceClient();
+  const idempotencyKey = generateIdempotencyKey(
+    event.source,
+    event.event_type,
+    event.external_order_id,
+    event.occurred_at,
+    uniqueId
+  );
   const { data: row, error } = await serviceClient
     .from('external_events')
     .insert({
@@ -79,18 +87,18 @@ async function storeAndQueue(event: NormalizedEvent, uniqueId: string, delayMs =
       source: event.source,
       event_type: event.event_type,
       payload: event as any,
-      idempotency_key: generateIdempotencyKey(
-        event.source,
-        event.event_type,
-        event.external_order_id,
-        event.occurred_at,
-        uniqueId
-      ),
+      idempotency_key: idempotencyKey,
     })
     .select('id')
     .single();
   if (error) {
-    if (error.code === '23505') return { queued: false as const, reason: 'duplicate' };
+    if (error.code === '23505') {
+      // Stored by an earlier attempt, which may have failed to queue it.
+      if ((await requeueUnprocessedEvent(serviceClient, idempotencyKey, delayMs)) === 'error') {
+        throw new Error(`Failed to re-queue ${event.event_type} event`);
+      }
+      return { queued: false as const, reason: 'duplicate' };
+    }
     throw new Error(`Failed to store ${event.event_type} event: ${error.message}`);
   }
   await addCommerceEventJob({ externalEventId: row.id, merchantId: event.merchant_id }, { delayMs });

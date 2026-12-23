@@ -12,6 +12,8 @@
  * opt somebody else in by guessing an order id.
  */
 
+import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
+
 export const OPT_IN_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface AdminGraphql {
@@ -20,7 +22,13 @@ interface AdminGraphql {
 
 export type OptInStatus =
   | { eligible: false; reason: "order_not_found" | "checkout_mismatch" | "expired" | "no_customer" | "no_phone" }
-  | { eligible: true; customerId: string; state: string };
+  | {
+      eligible: true;
+      customerId: string;
+      state: string;
+      /** The order's number, to save on a customer who has none: consent belongs to a phone. */
+      phoneToSave?: string;
+    };
 
 /** Thank-you page order ids are OrderIdentity GIDs; the Admin API wants Order. */
 export function toOrderGid(orderId: string): string | null {
@@ -81,12 +89,70 @@ export async function getOptInStatus(
   }
   if (now - Date.parse(order.createdAt) > OPT_IN_WINDOW_MS) return { eligible: false, reason: "expired" };
   if (!order.customer) return { eligible: false, reason: "no_customer" };
-  if (!order.customer.defaultPhoneNumber?.phoneNumber) return { eligible: false, reason: "no_phone" };
+  if (!order.customer.defaultPhoneNumber?.phoneNumber) {
+    // Checked out with an e-mail address: the phone is only on the order.
+    const phoneToSave = await orderPhone(admin, orderGid);
+    if (!phoneToSave) return { eligible: false, reason: "no_phone" };
+    return { eligible: true, customerId: order.customer.id, state: "NEVER_SUBSCRIBED", phoneToSave };
+  }
   return {
     eligible: true,
     customerId: order.customer.id,
     state: order.customer.defaultPhoneNumber.whatsAppMarketingConsent?.state ?? "NEVER_SUBSCRIBED",
   };
+}
+
+type OrderAddress = { phone: string | null; countryCodeV2: string | null } | null;
+
+/** The order's phone in E.164, read with its address's country; null if none is valid. */
+async function orderPhone(admin: AdminGraphql, orderGid: string): Promise<string | null> {
+  const data = await graphqlJson<{
+    order: { phone: string | null; shippingAddress: OrderAddress; billingAddress: OrderAddress } | null;
+  }>(
+    admin,
+    `#graphql
+    query WhatsAppOptInPhones($id: ID!) {
+      order(id: $id) {
+        phone
+        shippingAddress { phone countryCodeV2 }
+        billingAddress { phone countryCodeV2 }
+      }
+    }`,
+    { id: orderGid }
+  );
+  const order = data?.order;
+  if (!order) return null;
+  const { shippingAddress: shipping, billingAddress: billing } = order;
+  for (const [phone, country] of [
+    [shipping?.phone, shipping?.countryCodeV2],
+    [billing?.phone, billing?.countryCodeV2],
+    [order.phone, shipping?.countryCodeV2 ?? billing?.countryCodeV2],
+  ]) {
+    if (!phone) continue;
+    const parsed = parsePhoneNumberFromString(phone, (country ?? undefined) as CountryCode | undefined);
+    if (parsed?.isValid()) return parsed.number;
+  }
+  return null;
+}
+
+/** Saves a phone on a customer who has none, so it can hold their WhatsApp consent. */
+export async function saveCustomerPhone(
+  admin: AdminGraphql,
+  customerId: string,
+  phone: string
+): Promise<{ ok: true } | { ok: false; errors: string[] }> {
+  const data = await graphqlJson<{ customerUpdate: { userErrors: Array<{ message: string }> } | null }>(
+    admin,
+    `#graphql
+    mutation WhatsAppOptInPhone($input: CustomerInput!) {
+      customerUpdate(input: $input) {
+        userErrors { field message }
+      }
+    }`,
+    { input: { id: customerId, phone } }
+  );
+  const errors = data?.customerUpdate?.userErrors ?? [];
+  return errors.length ? { ok: false, errors: errors.map((e) => e.message) } : { ok: true };
 }
 
 export async function subscribeToWhatsApp(

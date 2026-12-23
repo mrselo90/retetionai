@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate, unauthenticated } from "../shopify.server";
-import { getOptInStatus, subscribeToWhatsApp } from "../lib/whatsappOptIn.server";
+import { getOptInStatus, saveCustomerPhone, subscribeToWhatsApp } from "../lib/whatsappOptIn.server";
 
 /**
  * Called by the Thank you page extension (extensions/whatsapp-optin) with the
@@ -84,7 +84,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
   if (status.state === "SUBSCRIBED") return cors(Response.json({ ok: true, subscribed: true }));
 
-  const result = await subscribeToWhatsApp(admin, status.customerId);
+  const saved = status.phoneToSave
+    ? await saveCustomerPhone(admin, status.customerId, status.phoneToSave)
+    : { ok: true as const };
+  const result = saved.ok ? await subscribeToWhatsApp(admin, status.customerId) : saved;
   if (!result.ok) {
     console.error(`[whatsapp-optin] Shopify rejected the opt-in for ${shop}: ${result.errors.join("; ")}`);
     return cors(Response.json({ ok: false, reason: "rejected" }, { status: 422 }));

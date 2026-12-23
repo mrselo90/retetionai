@@ -8,16 +8,20 @@
  * 2. Scheduled check-ins whose queue job is missing are re-added through the
  *    API (it alone can decrypt the phone), with the same stable job id.
  *    Pending rows whose job already finished get the job's outcome.
+ * 3. Stored order events that were never applied (their job was lost, or gave
+ *    up during an outage) are queued again, a few times at growing intervals.
  */
 
 import { Queue, Worker, type Job } from 'bullmq';
 import {
+  eventRetryDue,
   getRedisClient,
   getSupabaseServiceClient,
+  isEventDue,
   logger,
   type WhatsAppInboundJobData,
 } from '@recete/shared';
-import { scheduledMessagesQueue, whatsappInboundQueue } from './queues.js';
+import { commerceEventsQueue, scheduledMessagesQueue, whatsappInboundQueue } from './queues.js';
 import { getInternalApiBaseUrl } from './workers.js';
 
 export const MAINTENANCE_QUEUE = 'maintenance';
@@ -29,6 +33,13 @@ const INBOUND_STUCK_AFTER_MS = 10 * 60_000;
 const INBOUND_MAX_AGE_MS = 24 * 60 * 60_000;
 /** Reconcile scheduled tasks due within this horizon. */
 const TASK_HORIZON_MS = 7 * 24 * 60 * 60_000;
+
+/** An order event not applied this long after it arrived is considered stuck. */
+const EVENT_STUCK_AFTER_MS = 10 * 60_000;
+/** Covers the delivery fallback, which is stored days before it is due. */
+const EVENT_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
+
+type EventRow = { id: string; merchant_id: string; occurred_at: string | null };
 
 const LIVE_STATES = new Set(['active', 'waiting', 'delayed', 'prioritized', 'waiting-children']);
 
@@ -161,6 +172,42 @@ export async function reconcileScheduledTasks(now: Date = new Date()): Promise<{
   return { requeued, settled };
 }
 
+export async function sweepUnprocessedEvents(now: Date = new Date()): Promise<number> {
+  const supabase = getSupabaseServiceClient();
+  const { data, error } = await supabase
+    .from('external_events')
+    .select('id, merchant_id, received_at, occurred_at:payload->>occurred_at')
+    .is('processed_at', null)
+    .eq('source', 'shopify')
+    .gte('received_at', new Date(now.getTime() - EVENT_MAX_AGE_MS).toISOString())
+    .lt('received_at', new Date(now.getTime() - EVENT_STUCK_AFTER_MS).toISOString())
+    // Leaves out fallbacks days ahead (a text comparison, so with a day's slack;
+    // isEventDue below decides).
+    .lte('payload->>occurred_at', new Date(now.getTime() + 24 * 60 * 60_000).toISOString())
+    .order('received_at', { ascending: true })
+    .limit(500);
+  if (error) throw new Error(`Event sweep query failed: ${error.message}`);
+
+  let requeued = 0;
+  for (const row of (data ?? []) as unknown as EventRow[]) {
+    if (!isEventDue(row.occurred_at, now)) continue;
+    const { job, live } = await liveJob(commerceEventsQueue, row.id);
+    if (live) continue;
+    const sweeps = job ? (job.data as { sweeps?: number }).sweeps ?? 0 : 0;
+    if (job && !eventRetryDue(sweeps, job.finishedOn, now)) continue;
+    // A finished job with the same id would make add() a no-op.
+    if (job) await job.remove();
+    await commerceEventsQueue.add(
+      `commerce-event-${row.id}`,
+      { externalEventId: row.id, merchantId: row.merchant_id, sweeps: job ? sweeps + 1 : 0 },
+      { jobId: row.id, removeOnFail: { age: 14 * 24 * 3600 } }
+    );
+    requeued++;
+    logger.warn({ externalEventId: row.id, merchantId: row.merchant_id, sweeps }, '[Sweeper] Re-queued unprocessed order event');
+  }
+  return requeued;
+}
+
 export const maintenanceWorker = new Worker(
   MAINTENANCE_QUEUE,
   async () => {
@@ -172,7 +219,11 @@ export const maintenanceWorker = new Worker(
       logger.error({ err }, '[Sweeper] Scheduled task reconcile failed');
       return null;
     });
-    return { inboundRequeued: inbound, tasks };
+    const events = await sweepUnprocessedEvents().catch((err) => {
+      logger.error({ err }, '[Sweeper] Order event sweep failed');
+      return -1;
+    });
+    return { inboundRequeued: inbound, tasks, eventsRequeued: events };
   },
   { connection, concurrency: 1 }
 );

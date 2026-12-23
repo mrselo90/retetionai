@@ -29,6 +29,7 @@
     "dotenv": "^18.0.9",
     "hono": "^4.13.13",
     "ioredis": "^6.0.0",
+    "libphonenumber-js": "^1.13.19",
     "newrelic": "^14.8.0",
     "openai": "^7.43.0",
     "pino": "^10.4.0",

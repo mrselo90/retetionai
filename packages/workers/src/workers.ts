@@ -405,7 +405,10 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         throw new Error(`Could not verify consent before sending: ${recipientError.message}`);
       }
 
-      if (recipient?.consent_status !== 'opt_in') {
+      const mayMessage = job.data.isTest
+        ? recipient && recipient.consent_status !== 'opt_out'
+        : recipient?.consent_status === 'opt_in';
+      if (!mayMessage) {
         logger.info(
           {
             merchantId,
@@ -470,7 +473,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         await markTaskSkipped(serviceClient, { userId, orderId, type }, sendDecision.reason);
         return { skipped: true, reason: sendDecision.reason };
       }
-      if (sendDecision.action === 'defer' && token) {
+      if (sendDecision.action === 'defer' && token && !job.data.isTest) {
         await job.moveToDelayed(sendDecision.until.getTime() + jitterMs(30), token);
         logger.info(
           { jobId: job.id, merchantId, type, until: sendDecision.until.toISOString() },

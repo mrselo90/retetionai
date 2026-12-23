@@ -67,10 +67,32 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       );
     }
 
+    // Without a country code the number would be read as a Turkish one.
+    if (!/^(\+|00)/.test(phone)) {
+      return Response.json(
+        {
+          ok: false,
+          error: 'Start the number with its country code, e.g. +44 7911 123456.',
+          intent: 'runTestOrder',
+        },
+        { status: 400 }
+      );
+    }
+
     try {
       const result = await triggerTestOrderFlow(request, phone, [
         { name: productName, external_id: productId || null },
       ]);
+      if (!result.success) {
+        return Response.json(
+          {
+            ok: false,
+            error: 'No message was sent: this number has opted out of your WhatsApp messages. Try another number.',
+            intent: 'runTestOrder',
+          },
+          { status: 409 }
+        );
+      }
       return Response.json({
         ok: true,
         intent: 'runTestOrder',
@@ -325,8 +347,8 @@ function SetupOverview({
           <s-paragraph>
             <s-text type="strong">
               {progress.hasWhatsApp
-                ? 'Setup complete. Recete is live: your customers will now receive a WhatsApp message after delivery.'
-                : 'Setup complete. Customers start getting messages after delivery once a WhatsApp number is connected.'}
+                ? 'Setup complete. Customers who agree to WhatsApp messages now get one after delivery. Collect their agreement on your Thank you page, below.'
+                : 'Setup complete. Customers who agree to WhatsApp messages get one after delivery, once a WhatsApp number is connected.'}
             </s-text>
           </s-paragraph>
         </s-banner>
@@ -379,6 +401,9 @@ function SetupOverview({
         <TestWhatsAppCard fetcher={fetcher} firstProduct={firstProduct} whatsappConnected />
       ) : null}
 
+      {/* Without opt-ins nobody gets a message, so this is not one of the optional steps. */}
+      {setupComplete ? <WhatsAppOptInCard /> : null}
+
       {/* ── Optional steps: only once the required ones are done. Shown earlier,
           their green "All done" read as if setup were finished. ── */}
       {setupComplete ? (
@@ -401,7 +426,6 @@ function SetupOverview({
                 whatsappConnected={Boolean(whatsapp?.connected)}
               />
             ))}
-            <WhatsAppOptInCard />
           </s-grid>
         </SectionCard>
       ) : null}
@@ -763,12 +787,12 @@ function OptionalStepCard({
  */
 function WhatsAppOptInCard() {
   return (
-    <s-box padding="base" border="base" borderRadius="base">
+    <SectionCard title="Collect WhatsApp opt-ins">
       <s-stack gap="small-200">
-        <s-heading>Collect WhatsApp opt-ins</s-heading>
-        <s-paragraph color="subdued">
-          Recete only messages customers who agreed to WhatsApp messages. Add the WhatsApp opt-in block to your
-          Thank you page so customers can say yes right after they order.
+        <s-paragraph>
+          Recete only messages customers who agreed to WhatsApp messages. E-mail or SMS marketing
+          consent does not count. Add the WhatsApp opt-in block to your Thank you page so customers
+          can say yes right after they order. If nobody opts in, no messages are sent.
         </s-paragraph>
         <s-stack direction="inline">
           <s-button
@@ -781,7 +805,7 @@ function WhatsAppOptInCard() {
           </s-button>
         </s-stack>
       </s-stack>
-    </s-box>
+    </SectionCard>
   );
 }
 

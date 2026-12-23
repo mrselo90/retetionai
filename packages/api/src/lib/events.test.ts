@@ -1,6 +1,6 @@
 
 import { describe, it, expect } from 'vitest';
-import { normalizeShopifyEvent } from './events.js';
+import { normalizePhone, normalizeShopifyEvent } from './events.js';
 
 describe('normalizeShopifyEvent', () => {
   const merchantId = 'test_merchant_id';
@@ -71,5 +71,38 @@ describe('normalizeShopifyEvent', () => {
     const result = normalizeShopifyEvent(merchantId, integrationId, shopifyEvent, 'orders/updated');
     expect(result).not.toBeNull();
     expect(result?.event_type).toBe('order_updated');
+  });
+});
+
+describe('phone numbers written without a country code', () => {
+  it("reads them with the address's country", () => {
+    expect(normalizePhone('0491 570 156', 'AU')).toBe('+61491570156');
+    expect(normalizePhone('(415) 555-0123', 'US')).toBe('+14155550123');
+    expect(normalizePhone('0532 123 45 67', 'TR')).toBe('+905321234567');
+    expect(normalizePhone('0532 123 45 67')).toBe('+905321234567');
+  });
+
+  it('takes 00 as the international prefix, whatever the country', () => {
+    expect(normalizePhone('0061 491 570 156', 'TR')).toBe('+61491570156');
+    expect(normalizePhone('+61 491 570 156', 'US')).toBe('+61491570156');
+  });
+
+  it('refuses a number that is not valid in that country instead of making it Turkish', () => {
+    expect(() => normalizePhone('0532 123 45 67', 'US')).toThrow('Invalid phone');
+  });
+
+  it('falls back to the next number on the order', () => {
+    const event = normalizeShopifyEvent(
+      'm1',
+      'i1',
+      {
+        id: 1,
+        name: '#1',
+        shipping_address: { phone: '123', country_code: 'AU' },
+        billing_address: { phone: '0491 570 156', country_code: 'AU' },
+      },
+      'orders/create'
+    );
+    expect(event?.customer?.phone).toBe('+61491570156');
   });
 });

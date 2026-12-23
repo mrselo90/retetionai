@@ -237,16 +237,16 @@ export default function MessagingSetupPage() {
               </s-paragraph>
             </s-banner>
 
-            {/* Recete only messages customers with marketing consent, so the
-                merchant's checkout wording and privacy notice must cover
-                WhatsApp. This is the moment they set up what customers get. */}
+            {/* Recete only messages customers with WhatsApp consent in Shopify, so
+                the merchant must collect it and cover it in the privacy notice. This is the moment they set up what customers get. */}
             <s-banner tone="warning" heading="Before you go live: customer consent">
               <s-stack gap="small">
                 <s-paragraph>
-                  Recete only messages customers who accepted marketing at your checkout, and checks
-                  again before every scheduled message. Make sure your checkout&apos;s consent
-                  wording mentions WhatsApp and your privacy policy says you use it. Customers can
-                  reply STOP at any time.
+                  Recete only messages customers who agreed to WhatsApp messages, and checks again
+                  before every scheduled message. E-mail or SMS marketing consent does not count.
+                  Add the WhatsApp opt-in block to your Thank you page (the home page links to it
+                  once setup is done) and say in your privacy policy that you use WhatsApp.
+                  Customers can reply STOP at any time.
                 </s-paragraph>
                 <s-paragraph>
                   <s-link href={WHATSAPP_GDPR_URL} target="_blank">

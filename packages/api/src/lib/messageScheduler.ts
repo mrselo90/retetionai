@@ -12,6 +12,7 @@ import {
 import { scheduleMessage } from '../queues.js';
 import { decryptPhone } from './encryption.js';
 import type { ScheduledMessageJobData } from '@recete/shared';
+import type { NormalizedEvent } from './events.js';
 
 export interface ScheduleMessageOptions {
   userId: string;
@@ -20,6 +21,22 @@ export interface ScheduleMessageOptions {
   messageType: 'welcome' | 'checkin_t3' | 'checkin_t14' | 'upsell';
   scheduledFor: Date;
   messageTemplate?: string;
+  /** Welcome: the order's products, for the usage guide. */
+  productIds?: string[];
+  productNames?: string[];
+  /** The merchant's own test message: goes out now, outside the send window too. */
+  isTest?: boolean;
+}
+
+/**
+ * The task row is stored but its queue job could not be added. Not lost: the
+ * workers' reconciler (sweepers.ts) adds the job once Redis is back.
+ */
+export class MessageEnqueueError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'MessageEnqueueError';
+  }
 }
 
 /**
@@ -103,7 +120,7 @@ export async function scheduleUserMessage(
   }
 
   // Automated messages wait for the daytime send window (sendWindow.ts).
-  const executeAt = automatedSendTime(options.scheduledFor, now);
+  const executeAt = options.isTest ? options.scheduledFor : automatedSendTime(options.scheduledFor, now);
 
   // Create scheduled task in database
   const { data: task, error: taskError } = await serviceClient
@@ -144,13 +161,16 @@ export async function scheduleUserMessage(
       to: phoneNumber,
       message: options.messageTemplate || '',
       scheduledFor: executeAt.toISOString(),
+      productIds: options.productIds?.length ? options.productIds : undefined,
+      productNames: options.productNames?.length ? options.productNames : undefined,
+      isTest: options.isTest || undefined,
     }, stableJobId);
   } catch (enqueueError) {
     await serviceClient
       .from('scheduled_tasks')
       .update({ status: 'failed', status_reason: 'enqueue_failed' })
       .eq('id', task.id);
-    throw enqueueError;
+    throw new MessageEnqueueError(enqueueError);
   }
 
   return {
@@ -217,8 +237,14 @@ export async function requeueScheduledTask(
     .maybeSingle();
   if (!user?.phone) return { requeued: false, reason: 'user_missing' };
 
+  const welcome =
+    task.task_type === 'welcome'
+      ? await welcomeContentForOrder(serviceClient, task.order_id, merchantId)
+      : {};
+
   await scheduleMessage(
     {
+      ...welcome,
       type: task.task_type as ScheduledMessageJobData['type'],
       userId: task.user_id,
       orderId: task.order_id,
@@ -247,6 +273,45 @@ export async function requeueScheduledTask(
   return { requeued: true };
 }
 
+/** The products in an order event, as the welcome message needs them. */
+export function welcomeProducts(items: NormalizedEvent['items']) {
+  return {
+    productIds: (items ?? []).map((i) => i.external_product_id).filter((id): id is string => Boolean(id)),
+    productNames: (items ?? []).map((i) => (typeof i.name === 'string' ? i.name.trim() : '')).filter(Boolean),
+  };
+}
+
+/**
+ * What the lost welcome job carried. The task row has no products, so they come
+ * from the order's stored event; without them the customer would get a greeting
+ * instead of the guide.
+ */
+async function welcomeContentForOrder(
+  serviceClient: ReturnType<typeof getSupabaseServiceClient>,
+  orderId: string,
+  merchantId: string
+): Promise<Pick<ScheduledMessageJobData, 'productIds' | 'productNames' | 'isTest'>> {
+  const { data: order, error: orderError } = await serviceClient
+    .from('orders')
+    .select('external_order_id')
+    .eq('id', orderId)
+    .eq('merchant_id', merchantId)
+    .maybeSingle();
+  if (orderError) throw new Error(`Failed to load the order: ${orderError.message}`);
+  if (!order) return {};
+  const { data: rows, error } = await serviceClient
+    .from('external_events')
+    .select('payload')
+    .eq('merchant_id', merchantId)
+    .contains('payload', { external_order_id: order.external_order_id })
+    .order('received_at', { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`Failed to load the order's event: ${error.message}`);
+  const event = rows?.[0]?.payload as NormalizedEvent | undefined;
+  if (!event) return {};
+  return { ...welcomeProducts(event.items), isTest: event.source === 'test' || undefined };
+}
+
 /**
  * Schedule post-delivery messages for an order
  * T+3: Check-in message
@@ -256,7 +321,7 @@ export async function scheduleOrderMessages(
   orderId: string,
   merchantId: string,
   deliveryDate: Date
-): Promise<{ tasks: Array<{ taskId: string; jobId: string }> }> {
+): Promise<{ tasks: Array<{ taskId: string; jobId: string }>; failed: number }> {
   // Get order with user
   const serviceClient = getSupabaseServiceClient();
 
@@ -272,6 +337,8 @@ export async function scheduleOrderMessages(
   }
 
   const tasks: Array<{ taskId: string; jobId: string }> = [];
+  // Not stored at all; a stored task without a job is the reconciler's to add.
+  let failed = 0;
 
   // T+3: Check-in message (3 days after delivery)
   const checkinT3Date = new Date(deliveryDate);
@@ -288,6 +355,7 @@ export async function scheduleOrderMessages(
     tasks.push(t3Task);
   } catch (error) {
     console.error('Failed to schedule T+3 message:', error);
+    if (!(error instanceof MessageEnqueueError)) failed++;
   }
 
   // T+14: Follow-up + upsell (14 days after delivery)
@@ -305,9 +373,10 @@ export async function scheduleOrderMessages(
     tasks.push(t14Task);
   } catch (error) {
     console.error('Failed to schedule T+14 message:', error);
+    if (!(error instanceof MessageEnqueueError)) failed++;
   }
 
-  return { tasks };
+  return { tasks, failed };
 }
 
 /**

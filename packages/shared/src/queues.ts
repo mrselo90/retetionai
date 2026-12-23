@@ -49,6 +49,12 @@ export interface ScheduledMessageJobData {
    * reconciler). Staleness is judged from this, not from the new job's time.
    */
   originallyQueuedAt?: string;
+  /**
+   * The merchant's own test from the setup page, to a number they typed: sent
+   * at once, day or night, and without a WhatsApp opt-in (never to a number
+   * that opted out).
+   */
+  isTest?: boolean;
 }
 
 /**

@@ -944,7 +944,7 @@ export async function triggerTestOrderFlow(
   const externalOrderId = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const items = products.map((p) => ({
     name: p.name,
-    ...(p.external_id ? { external_id: p.external_id } : {}),
+    ...(p.external_id ? { external_product_id: p.external_id } : {}),
   }));
 
   await internalMerchantRequest(request, '/api/test/events', {
@@ -957,17 +957,19 @@ export async function triggerTestOrderFlow(
     }),
   });
 
-  await internalMerchantRequest(request, '/api/test/events', {
+  const delivered = (await internalMerchantRequest(request, '/api/test/events', {
     method: 'POST',
     body: JSON.stringify({
       event_type: 'order_delivered',
       external_order_id: externalOrderId,
       customer_phone: phone,
+      // Without a delivery date the API records the order and sends nothing.
+      delivery_date: new Date().toISOString(),
       products: items,
     }),
-  });
+  })) as { result?: { welcomeScheduled?: boolean } };
 
-  return { success: true, externalOrderId };
+  return { success: delivered.result?.welcomeScheduled === true, externalOrderId };
 }
 
 export async function fetchMerchantConversations(

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   inserted: [] as Array<Record<string, unknown>>,
   insertError: null as null | { code: string; message: string },
+  storedEvent: null as null | Record<string, unknown>,
   storedPayload: null as null | Record<string, unknown>,
 }));
 const addCommerceEventJob = vi.hoisted(() => vi.fn(async () => ({})));
@@ -23,6 +24,7 @@ vi.mock('@recete/shared', () => ({
         contains: () => query,
         in: () => query,
         order: () => query,
+        maybeSingle: async () => ({ data: db.storedEvent, error: null }),
         limit: async () => ({ data: db.storedPayload ? [{ payload: db.storedPayload }] : [], error: null }),
       };
       return query;
@@ -58,6 +60,7 @@ beforeEach(() => {
   db.inserted.length = 0;
   db.insertError = null;
   db.storedPayload = null;
+  db.storedEvent = null;
   addCommerceEventJob.mockClear();
   shopifyGraphql.mockReset();
 });
@@ -118,8 +121,20 @@ describe('queueDeliveryFallback', () => {
 
   it('queues nothing again for a replayed shipped webhook', async () => {
     db.insertError = { code: '23505', message: 'duplicate' };
+    db.storedEvent = { id: 'evt-1', merchant_id: 'm1', processed_at: '2026-10-24T09:00:00Z', received_at: new Date().toISOString() };
     expect(await queueDeliveryFallback(shipped)).toEqual({ queued: false, reason: 'duplicate' });
     expect(addCommerceEventJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('queueDeliveryFallback after a failed attempt', () => {
+  it('queues the stored fallback again when it was never processed', async () => {
+    db.insertError = { code: '23505', message: 'duplicate' };
+    db.storedEvent = { id: 'evt-1', merchant_id: 'm1', processed_at: null, received_at: new Date().toISOString() };
+    await queueDeliveryFallback({ ...shipped, order: { status: 'fulfilled', shipped_at: new Date().toISOString() } });
+    const [job, options] = addCommerceEventJob.mock.calls[0] as any;
+    expect(job).toEqual({ externalEventId: 'evt-1', merchantId: 'm1' });
+    expect(options.delayMs).toBeGreaterThan(3 * 24 * 3600 * 1000);
   });
 });
 

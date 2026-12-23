@@ -105,7 +105,7 @@ describe('duplicate Shopify delivery (23505)', () => {
     const res = await post('orders/create', order);
 
     expect(res.status).toBe(200);
-    expect(addCommerceEventJob).toHaveBeenCalledWith({ externalEventId: 'ev-1', merchantId: 'm1' });
+    expect(addCommerceEventJob).toHaveBeenCalledWith({ externalEventId: 'ev-1', merchantId: 'm1' }, { delayMs: 0 });
   });
 
   it('does not re-queue an event already processed', async () => {

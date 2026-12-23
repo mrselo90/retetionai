@@ -3,19 +3,26 @@
  * Processes normalized events and upserts to orders/users tables
  */
 
-import { automatedSendTime, getSupabaseServiceClient, logger } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { decryptPhone, encryptPhone } from './encryption.js';
 import type { NormalizedEvent } from './events.js';
 import { generateIdempotencyKey, normalizePhone } from './events.js';
-import { cancelOrderMessages, scheduleOrderMessages } from './messageScheduler.js';
+import {
+  cancelOrderMessages,
+  MessageEnqueueError,
+  scheduleOrderMessages,
+  scheduleUserMessage,
+  welcomeProducts,
+} from './messageScheduler.js';
 import { nextOrderStatus, queueDeliveryFallback } from './deliveryTiming.js';
-import { scheduleMessage } from '../queues.js';
 import { normalizeAndHashPhone } from './phoneLookup.js';
 import { sendDeliveryTemplate } from './deliveryTemplateService.js';
 import { invalidateMerchantOverviewCache } from './cache.js';
 import {
   applyConsentDecision,
-  shopifyConsentDecisionForOrder,
+  decisionForPhone,
+  messagePhoneFor,
+  shopifyConsentForOrder,
   type ConsentDecision,
 } from './whatsappConsent.js';
 
@@ -26,7 +33,11 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
   userId: string;
   orderId: string;
   created: boolean;
+  /** The welcome message is on its way (or stored, waiting for the queue). */
+  welcomeScheduled: boolean;
 }> {
+  // The merchant's own test order (setup page), to a number they typed.
+  const isTest = event.source === 'test';
   const serviceClient = getSupabaseServiceClient();
 
   // Direct/manual callers may bypass the webhook ingestion path that persists external_events.
@@ -46,6 +57,8 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
       event_type: event.event_type,
       payload: event as any,
       idempotency_key: idempotencyKey,
+      // Being applied right now: the sweeper must not pick this copy up.
+      processed_at: new Date().toISOString(),
     });
 
     if (shadowInsertError && shadowInsertError.code !== '23505') {
@@ -71,8 +84,18 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
   // value ("0532 123 45 67") is not a WhatsApp address.
   let customerPhone: string;
 
-  if (event.customer?.phone) {
-    const { normalizedPhone, phoneLookupHash } = normalizeAndHashPhone(event.customer.phone);
+  // The customer's WhatsApp consent decides which of their numbers we message.
+  const shopifyConsent =
+    event.source === 'shopify' && event.customer?.shopify_customer_id
+      ? await shopifyConsentForOrder({
+          merchantId: event.merchant_id,
+          shopifyCustomerId: event.customer.shopify_customer_id,
+        })
+      : null;
+  const messagePhone = messagePhoneFor(event.customer?.phone, shopifyConsent);
+
+  if (event.customer && messagePhone) {
+    const { normalizedPhone, phoneLookupHash } = normalizeAndHashPhone(messagePhone);
     customerPhone = normalizedPhone;
     // Encrypt phone
     const encryptedPhone = encryptPhone(normalizedPhone);
@@ -189,7 +212,9 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
   // marketing consent for this number; imports carry their own value. Either
   // way decideConsentUpdate() keeps an opt-out unless a newer opt-in arrives,
   // so an order no longer undoes a STOP reply.
-  const consentDecision = await consentDecisionForEvent(event);
+  const consentDecision = shopifyConsent
+    ? decisionForPhone(shopifyConsent, customerPhone)
+    : consentDecisionForEvent(event);
   if (consentDecision) {
     await applyConsentDecision(serviceClient, userId, event.merchant_id, consentDecision);
   }
@@ -220,20 +245,29 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
   const orderStatus = nextOrderStatus(previousStatus, statusMap[event.event_type] || 'created');
   const becameDelivered = orderStatus === 'delivered' && previousStatus !== 'delivered';
 
+  // Shipped (Shopify): if the carrier never reports delivery, assume it later.
+  // Before the status is saved: a retry of this event only comes back here while
+  // the order is not 'shipped' yet.
+  if (orderStatus === 'shipped' && previousStatus !== 'shipped' && event.source === 'shopify') {
+    await queueDeliveryFallback(event);
+  }
+
+  // The same for a delivery: the order becomes 'delivered' only once its
+  // messages are stored, so a failure in between is retried, not lost.
+  const startsMessages = becameDelivered && Boolean(event.order?.delivered_at);
+  const savedStatus = startsMessages ? (previousStatus ?? 'shipped') : orderStatus;
+
   if (existingOrder) {
     // Update existing order
     orderId = existingOrder.id;
 
     const updateData: any = {
-      status: orderStatus,
+      status: savedStatus,
       user_id: userId, // Update user_id in case it changed
     };
 
-    if (becameDelivered && event.order?.delivered_at) {
-      updateData.delivery_date = new Date(event.order.delivered_at);
-    }
-
-    await serviceClient.from('orders').update(updateData).eq('id', orderId);
+    const { error: updateError } = await serviceClient.from('orders').update(updateData).eq('id', orderId);
+    if (updateError) throw new Error(`Failed to update order: ${updateError.message}`);
   } else {
     // Create new order
     const { data: newOrder, error: orderError } = await serviceClient
@@ -242,7 +276,7 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
         merchant_id: event.merchant_id,
         user_id: userId,
         external_order_id: event.external_order_id,
-        status: orderStatus,
+        status: savedStatus,
         delivery_date: event.order?.delivered_at ? new Date(event.order.delivered_at) : null,
       })
       .select('id')
@@ -256,15 +290,6 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
     created = true;
   }
 
-  // Shipped (Shopify): if the carrier never reports delivery, assume it later.
-  if (orderStatus === 'shipped' && previousStatus !== 'shipped' && event.source === 'shopify') {
-    try {
-      await queueDeliveryFallback(event);
-    } catch (error) {
-      logger.error({ error, orderId }, 'Failed to queue the delivery fallback');
-    }
-  }
-
   // Cancelled or returned: drop any messages already scheduled for it.
   if ((orderStatus === 'cancelled' || orderStatus === 'returned') && previousStatus !== orderStatus) {
     try {
@@ -276,54 +301,48 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
 
   // Schedule post-delivery messages only when user has marketing consent (GDPR/KVKK),
   // once, when the order becomes delivered.
-  if (becameDelivered && event.order?.delivered_at) {
-    const { data: user } = await serviceClient
+  let welcomeScheduled = false;
+  if (startsMessages && event.order?.delivered_at) {
+    const { data: user, error: consentError } = await serviceClient
       .from('users')
       .select('consent_status')
       .eq('id', userId)
       .eq('merchant_id', event.merchant_id)
       .single();
 
-    if (user?.consent_status === 'opt_in') {
+    if (consentError) throw new Error(`Failed to read consent: ${consentError.message}`);
+
+    const mayMessage = isTest
+      ? user?.consent_status !== 'opt_out'
+      : user?.consent_status === 'opt_in';
+    if (mayMessage) {
+      const deliveredAt = new Date(event.order.delivered_at);
+      // A test shows the welcome message only, not check-ins two weeks later.
+      if (!isTest) {
+        const { failed } = await scheduleOrderMessages(orderId, event.merchant_id, deliveredAt);
+        if (failed > 0) throw new Error(`Failed to store ${failed} check-in(s) for order ${orderId}`);
+      }
+
+      // T+0 welcome with the usage guide (the worker builds the text).
       try {
-        const deliveryDate = new Date(event.order.delivered_at);
-        await scheduleOrderMessages(orderId, event.merchant_id, deliveryDate);
-        logger.info(
-          { orderId, deliverySource: event.order?.delivery_source ?? 'event' },
-          'Scheduled post-delivery messages for order'
-        );
+        await scheduleUserMessage({
+          userId,
+          orderId,
+          merchantId: event.merchant_id,
+          messageType: 'welcome',
+          scheduledFor: new Date(),
+          ...welcomeProducts(event.items),
+          isTest,
+        });
       } catch (error) {
-        logger.error({ error, orderId }, 'Failed to schedule post-delivery messages');
-        // Don't fail the order processing if message scheduling fails
+        if (!(error instanceof MessageEnqueueError)) throw error;
+        logger.error({ error, orderId }, 'Welcome message stored but not queued; the reconciler will add it');
       }
-      // T+0 welcome: beauty consultant message with product usage instructions (worker builds prompt)
-      const productIds = (event.items ?? [])
-        .map((i) => i.external_product_id)
-        .filter((id): id is string => Boolean(id));
-      const productNames = (event.items ?? [])
-        .map((i) => (typeof i.name === 'string' ? i.name.trim() : ''))
-        .filter(Boolean);
-      {
-        try {
-          // Automated, so it waits for the daytime send window.
-          await scheduleMessage(
-            {
-              type: 'welcome',
-              userId,
-              orderId,
-              merchantId: event.merchant_id,
-              to: customerPhone,
-              scheduledFor: automatedSendTime(new Date()).toISOString(),
-              productIds: productIds.length > 0 ? productIds : undefined,
-              productNames: productNames.length > 0 ? productNames : undefined,
-            },
-            `welcome-${orderId}`
-          );
-          logger.info({ orderId }, 'Queued T+0 welcome message for order');
-        } catch (error) {
-          logger.error({ error, orderId }, 'Failed to queue T+0 welcome message');
-        }
-      }
+      welcomeScheduled = true;
+      logger.info(
+        { orderId, deliverySource: event.order?.delivery_source ?? 'event' },
+        'Scheduled post-delivery messages for order'
+      );
 
       // Delivery template (disabled until a WhatsApp provider is connected)
       {
@@ -344,15 +363,25 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
     } else {
       logger.info(
         { orderId, userId, consent_status: user?.consent_status ?? 'pending' },
-        'Skipped scheduling post-delivery messages: no marketing consent'
+        'Skipped scheduling post-delivery messages: no WhatsApp opt-in'
       );
     }
+  }
+
+  if (startsMessages) {
+    // Only from the status this event found: a cancellation meanwhile stays.
+    const { error: deliveredError } = await serviceClient
+      .from('orders')
+      .update({ status: 'delivered', delivery_date: new Date(event.order!.delivered_at!) })
+      .eq('id', orderId)
+      .eq('status', savedStatus);
+    if (deliveredError) throw new Error(`Failed to mark order delivered: ${deliveredError.message}`);
   }
 
   // Bust the merchant overview cache so the dashboard reflects the new order immediately
   void invalidateMerchantOverviewCache(event.merchant_id);
 
-  return { userId, orderId, created };
+  return { userId, orderId, created, welcomeScheduled };
 }
 
 /** A claim older than this is treated as abandoned by a crashed process. */
@@ -432,6 +461,8 @@ export async function processExternalEvents(limit: number = 100): Promise<{
   let errors = 0;
 
   for (const event of events) {
+    // A delivery fallback is stored days ahead; it is not due yet.
+    if (Date.parse((event.payload as NormalizedEvent)?.occurred_at) > Date.now()) continue;
     let claimed = false;
     try {
       // The queue job may be processing it right now.
@@ -463,15 +494,10 @@ export async function processExternalEvents(limit: number = 100): Promise<{
   return { processed, errors };
 }
 
-async function consentDecisionForEvent(event: NormalizedEvent): Promise<ConsentDecision | null> {
-  if (event.source === 'shopify') {
-    if (!event.customer?.shopify_customer_id || !event.customer.phone) return null;
-    return shopifyConsentDecisionForOrder({
-      merchantId: event.merchant_id,
-      shopifyCustomerId: event.customer.shopify_customer_id,
-      phone: event.customer.phone,
-    });
-  }
+function consentDecisionForEvent(event: NormalizedEvent): ConsentDecision | null {
+  // Shopify orders read consent from Shopify. A merchant's test is not the
+  // customer's opt-in: it must not be stored as one, or undo a STOP.
+  if (event.source === 'shopify' || event.source === 'test') return null;
   const status = event.consent_status;
   if (status === 'opt_in' || status === 'opt_out' || status === 'pending') {
     return { status, source: 'import', updatedAt: event.occurred_at || null };
