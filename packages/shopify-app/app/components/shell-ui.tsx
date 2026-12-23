@@ -261,15 +261,16 @@ export function EmptyCard({
   );
 }
 
+/** The badge takes its own words: a status key ("failed") is not copy. */
 export function ActionCard({
   title,
   description,
-  status,
+  badge,
   action,
 }: {
   title: string;
   description: string;
-  status?: string | null;
+  badge?: { label: string; tone: 'success' | 'attention' | 'critical' | 'info' };
   action?: { content: string; url: string };
 }) {
   const navigate = useNavigate();
@@ -278,7 +279,7 @@ export function ActionCard({
       <s-stack gap="small-300">
         <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="start">
           <s-heading>{title}</s-heading>
-          {status ? <StatusBadge status={status}>{status}</StatusBadge> : null}
+          {badge ? <s-badge tone={BADGE_TONE[badge.tone]}>{badge.label}</s-badge> : null}
         </s-grid>
         <s-paragraph color="subdued">{description}</s-paragraph>
         {action ? (

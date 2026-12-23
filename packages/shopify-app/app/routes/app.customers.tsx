@@ -2,6 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from 'react-router';
 import { useLoaderData } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
+import { segmentLabel } from '../lib/customerSegment';
 import { shellSetupProgress, useAppBootstrapData } from './app';
 import {
   extractPlatformErrorMessage,
@@ -362,7 +363,11 @@ export default function CustomersPage() {
                     ? `${highRiskCustomers.length} customer${highRiskCustomers.length === 1 ? '' : 's'} currently need retention review.`
                     : 'No customer currently crosses the high-risk threshold.'
                 }
-                status={highRiskCustomers.length > 0 ? 'failed' : 'active'}
+                badge={
+                  highRiskCustomers.length > 0
+                    ? { label: 'Needs review', tone: 'critical' }
+                    : { label: 'All clear', tone: 'success' }
+                }
                 action={{
                   content:
                     highRiskCustomers.length > 0
@@ -378,7 +383,6 @@ export default function CustomersPage() {
                     ? `${engagedCustomers.length} customer${engagedCustomers.length === 1 ? '' : 's'} already have conversation history.`
                     : 'No conversation-linked customers are visible yet.'
                 }
-                status={engagedCustomers.length > 0 ? 'active' : 'pending'}
                 action={{
                   content: 'Inspect conversation health',
                   url: '/app/conversations',
@@ -398,7 +402,7 @@ export default function CustomersPage() {
                     key={customer.id}
                     title={customer.name}
                     description={`${customer.phone} · ${customer.orderCount} orders · ${(customer.churnProbability || 0).toFixed(2)} churn risk`}
-                    status="failed"
+                    badge={{ label: 'High risk', tone: 'critical' }}
                     action={{
                       content: 'Review buyer thread',
                       url: '/app/conversations',
@@ -424,9 +428,11 @@ export default function CustomersPage() {
                 <ActionCard
                   key={customer.id}
                   title={customer.name}
-                  description={`${customer.phone} · ${customer.orderCount} orders · ${customer.conversationCount} conversations · Segment ${customer.segment || 'new'}`}
-                  status={
-                    (customer.churnProbability || 0) >= 0.6 ? 'failed' : customer.segment || 'info'
+                  description={`${customer.phone} · ${customer.orderCount} orders · ${customer.conversationCount} conversations · Segment: ${segmentLabel(customer.segment)}`}
+                  badge={
+                    (customer.churnProbability || 0) >= 0.6
+                      ? { label: 'High risk', tone: 'critical' }
+                      : undefined
                   }
                   action={{
                     content:

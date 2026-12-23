@@ -296,12 +296,10 @@ export default function AnalyticsPage() {
               <ActionCard
                 title="Quality interventions"
                 description="Recete will suggest message or timing changes when response quality drops."
-                status="pending"
               />
               <ActionCard
                 title="Retention opportunities"
                 description="Recete will surface high-impact actions when churn risk signals emerge."
-                status="pending"
               />
             </s-grid>
           </SectionCard>
@@ -335,7 +333,7 @@ export default function AnalyticsPage() {
             <ActionCard
               title={status.recommendation.title}
               description={status.recommendation.description}
-              status={status.recommendation.status}
+              badge={status.recommendation.badge}
               action={status.recommendation.action}
             />
           </SectionCard>
@@ -376,12 +374,10 @@ export default function AnalyticsPage() {
               <ActionCard
                 title="What Pro adds"
                 description="Customer-level breakdowns, trend analysis, and predictive signals for retention decisions."
-                status="info"
               />
               <ActionCard
                 title="Upgrade path"
                 description="Keep current workflows and add deeper interpretation layers when ready."
-                status="pending"
                 action={{
                   content: 'Compare plans',
                   url: '/app/billing',
