@@ -387,6 +387,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 };
 
+const EMPTY_GUARDRAIL_DRAFT: GuardrailDraft = {
+  name: '',
+  apply_to: 'both',
+  match_type: 'keywords',
+  value: '',
+  action: 'block',
+  suggested_response: '',
+};
+
 export default function SettingsPage() {
   const { bootstrapData: shellBootstrap } = useAppBootstrapData();
   const data = useLoaderData<typeof loader>();
@@ -409,14 +418,7 @@ export default function SettingsPage() {
     message_send_mode:
       (persona.message_send_mode as 'always' | 'all_products_required') || 'always',
   });
-  const [guardrailDraft, setGuardrailDraft] = useState<GuardrailDraft>({
-    name: '',
-    apply_to: 'both',
-    match_type: 'keywords',
-    value: '',
-    action: 'block',
-    suggested_response: '',
-  });
+  const [guardrailDraft, setGuardrailDraft] = useState<GuardrailDraft>(EMPTY_GUARDRAIL_DRAFT);
   // The rule whose Remove was clicked once; the second click removes it.
   const [removingRule, setRemovingRule] = useState<string | null>(null);
   const [wipeConfirmation, setWipeConfirmation] = useState('');
@@ -534,6 +536,16 @@ export default function SettingsPage() {
       return normalized;
     });
   }, [actionData, data.plan.planType, showCoreSuccess]);
+
+  // Empty the rule form once per added rule; left filled, a second click on
+  // "Add guardrail" added the same rule again.
+  const handledGuardrailRef = useRef<unknown>(null);
+  useEffect(() => {
+    if (!actionData?.ok || actionData.intent !== 'save-guardrails') return;
+    if (handledGuardrailRef.current === actionData) return;
+    handledGuardrailRef.current = actionData;
+    setGuardrailDraft(EMPTY_GUARDRAIL_DRAFT);
+  }, [actionData]);
 
   // While the form is clean, follow the loader (revalidation after a save or
   // elsewhere). Adjusted during render; it settles in one pass because the
@@ -976,7 +988,7 @@ export default function SettingsPage() {
                 variant="primary"
                 icon="lock"
                 loading={busy}
-                disabled={guardrailDraftIncomplete || saveBlocked}
+                disabled={guardrailDraftIncomplete || saveBlocked || busy}
               >
                 Add guardrail
               </s-button>
