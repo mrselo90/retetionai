@@ -324,9 +324,6 @@ shopify.post('/subscription-sync', async (c) => {
   }
 });
 
-/** Sentiment rows averaged for the overview (most recent first). */
-const OVERVIEW_SENTIMENT_SAMPLE = 1000;
-
 async function buildMerchantOverviewResponse(
   c: any,
   merchantId: string,
@@ -408,12 +405,11 @@ async function buildMerchantOverviewResponse(
     }
 
     // Counts only: this used to load every conversation with its full history
-    // (and every sentiment row) on each overview request. A conversation counts
+    // on each overview request. A conversation counts
     // as answered once it holds a second message (history->1 exists).
     const [
       { count: conversationTotal },
       { count: resolvedConversationTotal },
-      { data: analyticsEvents },
       { count: returnedOrders },
       { count: preventedReturns },
     ] = await Promise.all([
@@ -426,14 +422,6 @@ async function buildMerchantOverviewResponse(
           .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
           .eq('users.merchant_id', merchantId)
           .not('history->1', 'is', null),
-        // Average over the most recent scores, not the whole table.
-        serviceClient
-          .from('analytics_events')
-          .select('sentiment_score')
-          .eq('merchant_id', merchantId)
-          .not('sentiment_score', 'is', null)
-          .order('created_at', { ascending: false })
-          .limit(OVERVIEW_SENTIMENT_SAMPLE),
         serviceClient
           .from('orders')
           .select('*', { count: 'exact', head: true })
@@ -450,14 +438,6 @@ async function buildMerchantOverviewResponse(
     const resolvedConversationCount = resolvedConversationTotal || 0;
     const responseRate =
       conversationCount > 0 ? Math.round((resolvedConversationCount / conversationCount) * 100) : 0;
-
-    const avgSentiment =
-      analyticsEvents && analyticsEvents.length > 0
-        ? analyticsEvents.reduce(
-            (sum: number, event: any) => sum + (Number(event.sentiment_score) || 0),
-            0
-          ) / analyticsEvents.length
-        : 0;
 
     const totalOrders = ordersCountResult.count || 0;
     const returnRate =
@@ -490,7 +470,6 @@ async function buildMerchantOverviewResponse(
         responseRate,
       },
       analytics: {
-        avgSentiment: Math.round(avgSentiment * 100) / 100,
         returnRate,
         preventedReturns: preventedReturns || 0,
         totalConversations: conversationCount,

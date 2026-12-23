@@ -37,6 +37,16 @@ describe('getSetupProgress', () => {
     expect(progress.nextStep).toBe('whatsapp');
   });
 
+  it('tells an ended plan from a store that never had one', () => {
+    const withStatus = (subscription_status: string) => {
+      const data = overview();
+      return { ...data, merchant: { ...data.merchant, subscription_status } };
+    };
+    expect(getSetupProgress(withStatus('cancelled'), false).planEnded).toBe(true);
+    expect(getSetupProgress(withStatus('trial'), false).planEnded).toBe(false);
+    expect(getSetupProgress(withStatus('cancelled'), true).planEnded).toBe(false);
+  });
+
   it('counts a store with no products as not done', () => {
     const progress = getSetupProgress(overview(0), true, { enabled: true, connected: true });
     expect(progress.nextStep).toBe('products');

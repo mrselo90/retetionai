@@ -7,7 +7,7 @@ import {
   useNavigate,
   useNavigation,
 } from 'react-router';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { SaveBar } from '@shopify/app-bridge-react';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
@@ -21,6 +21,7 @@ import {
 } from '../platform.server';
 import { persistMessagingSetup } from '../lib/persistMessagingSetup';
 import { AppPage } from '../components/shell-ui';
+import { WelcomePreviewText } from '../components/WelcomePreviewText';
 
 const WHATSAPP_GDPR_URL = 'https://recete.co.uk/whatsapp-gdpr';
 
@@ -48,16 +49,6 @@ function appendToken(template: string, token: string) {
   if (!template.trim()) return token;
   const needsSpace = /[\s\n]$/.test(template);
   return `${template}${needsSpace ? '' : ' '}${token}`;
-}
-
-/** A custom welcome template with sample order details filled in. */
-function buildPreview(template: string, botName: string) {
-  return template
-    .replace(/\{\{\s*customer_first_name\s*\}\}/gi, 'Ayse')
-    .replace(/\{\{\s*order_number\s*\}\}/gi, '1212')
-    .replace(/\{\{\s*product_names\s*\}\}/gi, 'Serum A and Cream B')
-    .replace(/\{\{\s*product_count\s*\}\}/gi, '2')
-    .replace(/\{\{\s*bot_name\s*\}\}/gi, botName.trim() || 'Recete');
 }
 
 /**
@@ -172,23 +163,6 @@ export default function MessagingSetupPage() {
     setDefaultLanguage(initial.defaultLanguage);
     setWelcomeTemplate(initial.welcomeTemplate);
   };
-
-  // An empty template sends Recete's built-in welcome (workers.ts), so that is
-  // what the preview shows; both get the AI note a customer's first message has.
-  const usesBuiltIn = !welcomeTemplate.trim();
-  const preview = useMemo(() => {
-    const welcome = data.welcomePreview;
-    if (usesBuiltIn) return welcome?.builtIn[defaultLanguage] ?? null;
-    const custom = buildPreview(welcomeTemplate, botName);
-    const note = welcome?.aiNote[defaultLanguage];
-    return note ? `${custom}\n\n${note}` : custom;
-  }, [usesBuiltIn, data.welcomePreview, defaultLanguage, welcomeTemplate, botName]);
-  const samples = data.welcomePreview?.sampleProducts || [];
-  const previewCaption = usesBuiltIn
-    ? samples.length > 0
-      ? `Recete's built-in message, sent when this field is empty. For one product it gives the usage notes; for several, a short line each and an invitation to ask. Shown here with ${samples.join(' and ')}.`
-      : "Recete's built-in message, sent when this field is empty. Once your products have usage instructions, it lists the ones the customer ordered."
-    : 'Your message with sample order details. The AI note is added to a customer\'s first message.';
 
   return (
     <AppPage
@@ -308,26 +282,12 @@ export default function MessagingSetupPage() {
             </s-stack>
 
             <s-box padding="base" background="subdued" borderRadius="base">
-              <s-stack gap="small-200">
-                <s-text type="strong">Preview</s-text>
-                <s-text color="subdued">{previewCaption}</s-text>
-                {preview ? (
-                  preview
-                    .split(/\n{2,}/)
-                    .map((block, index) => (
-                      <s-paragraph key={index}>
-                        {block.split('\n').map((line, lineIndex) => (
-                          <span key={lineIndex}>
-                            {lineIndex > 0 ? <br /> : null}
-                            {line.replace(/\*\*(.+?)\*\*/g, '$1')}
-                          </span>
-                        ))}
-                      </s-paragraph>
-                    ))
-                ) : (
-                  <s-paragraph color="subdued">The preview couldn&apos;t load.</s-paragraph>
-                )}
-              </s-stack>
+              <WelcomePreviewText
+                template={welcomeTemplate}
+                botName={botName}
+                language={defaultLanguage}
+                welcome={data.welcomePreview}
+              />
             </s-box>
 
             <s-stack direction="inline" justifyContent="end" gap="small-200">

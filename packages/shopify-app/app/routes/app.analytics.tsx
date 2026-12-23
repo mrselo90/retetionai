@@ -30,7 +30,6 @@ const EMPTY_OVERVIEW: ShopifyMerchantOverview = {
   subscription: null,
   metrics: { totalOrders: 0, activeUsers: 0, totalProducts: 0, responseRate: 0 },
   analytics: {
-    avgSentiment: 0,
     returnRate: 0,
     preventedReturns: 0,
     totalConversations: 0,
@@ -83,10 +82,7 @@ export default function AnalyticsPage() {
   const hasMessagingConfigured = progress.hasMessagingConfigured;
   const hasConversations = data.analytics.totalConversations > 0;
   const hasAnalyticsSignals =
-    hasConversations ||
-    data.analytics.preventedReturns > 0 ||
-    data.analytics.returnRate > 0 ||
-    data.analytics.avgSentiment > 0;
+    hasConversations || data.analytics.preventedReturns > 0 || data.analytics.returnRate > 0;
   const onboardingIncomplete = !hasBilling || !hasProducts || !hasMessagingConfigured;
   const readyNoData = !onboardingIncomplete && !hasAnalyticsSignals;
   const isPro = data.analyticsLevel === 'ADVANCED';
@@ -148,19 +144,12 @@ export default function AnalyticsPage() {
             url: '/app/settings',
           },
         }
-      : data.analytics.avgSentiment < 3.5
-        ? {
-            title: 'Review sentiment drivers',
-            description:
-              'Customer sentiment is soft. Review risky conversations and product guidance consistency.',
-            action: { content: 'Inspect conversations', url: '/app/conversations' },
-          }
-        : {
-            title: 'Maintain healthy performance',
-            description:
-              'Current signals are stable. Continue routine thread review and incremental improvements.',
-            action: { content: 'Review buyer threads', url: '/app/conversations' },
-          };
+      : {
+          title: 'Maintain healthy performance',
+          description:
+            'Current signals are stable. Continue routine thread review and incremental improvements.',
+          action: { content: 'Review buyer threads', url: '/app/conversations' },
+        };
 
   const setupDependencies: SetupDependencyItem[] = [
     {
@@ -245,10 +234,6 @@ export default function AnalyticsPage() {
             <ValuePreview
               items={[
                 {
-                  title: 'Sentiment trends',
-                  description: 'Understand customer mood patterns from conversation signals.',
-                },
-                {
                   title: 'Return prevention',
                   description: 'Measure prevented returns and identify risky patterns early.',
                 },
@@ -269,11 +254,6 @@ export default function AnalyticsPage() {
             subtitle="The analytics model is ready. Insights appear after first customer activity."
           >
             <MetricGrid>
-              <MetricCard
-                label="Avg sentiment"
-                value="No data yet"
-                hint="Waiting for first conversations."
-              />
               <MetricCard
                 label="Return rate"
                 value="No data yet"
@@ -328,11 +308,6 @@ export default function AnalyticsPage() {
         <>
           <MetricGrid>
             <MetricCard
-              label="Avg sentiment"
-              value={data.analytics.avgSentiment.toFixed(2)}
-              hint="Conversation sentiment across tracked interactions."
-            />
-            <MetricCard
               label="Return rate"
               value={`${data.analytics.returnRate}%`}
               hint="Returned orders relative to tracked order pool."
@@ -356,13 +331,7 @@ export default function AnalyticsPage() {
             <ActionCard
               title={recommendationCard.title}
               description={recommendationCard.description}
-              status={
-                data.metrics.responseRate < 25
-                  ? 'failed'
-                  : data.analytics.avgSentiment < 3.5
-                    ? 'pending'
-                    : 'active'
-              }
+              status={data.metrics.responseRate < 25 ? 'failed' : 'active'}
               action={recommendationCard.action}
             />
           </SectionCard>
@@ -373,7 +342,7 @@ export default function AnalyticsPage() {
         isPro ? (
           <SectionCard
             title="Advanced interpretation"
-            subtitle="Use trend and segmentation signals to decide whether to adjust settings, products, or escalation policy."
+            subtitle="How many conversations got a reply, to decide whether to adjust settings or products."
             badge={
               <StatusBadge status={data.metrics.responseRate >= 25 ? 'active' : 'pending'}>
                 {`${data.metrics.responseRate}% response`}
@@ -381,27 +350,6 @@ export default function AnalyticsPage() {
             }
           >
             <s-grid gridTemplateColumns="repeat(auto-fit, minmax(260px, 1fr))" gap="base">
-              <ActionCard
-                title="Conversation quality trend"
-                description={
-                  data.analytics.avgSentiment >= 4
-                    ? 'Buyer sentiment trend is healthy.'
-                    : data.analytics.avgSentiment >= 3
-                      ? 'Sentiment trend is neutral and should be monitored.'
-                      : 'Sentiment trend is weak and likely needs message quality intervention.'
-                }
-                status={
-                  data.analytics.avgSentiment >= 4
-                    ? 'active'
-                    : data.analytics.avgSentiment >= 3
-                      ? 'pending'
-                      : 'failed'
-                }
-                action={{
-                  content: 'Adjust messaging settings',
-                  url: '/app/settings',
-                }}
-              />
               <CardSummaryRows
                 title="Trend coverage"
                 rows={[

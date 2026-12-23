@@ -6,6 +6,7 @@ import { boundary } from '@shopify/shopify-app-react-router/server';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { shellSetupProgress, useAppBootstrapData } from './app';
 import { PlanGate } from '../components/PlanGate';
+import { WelcomePreviewText } from '../components/WelcomePreviewText';
 import {
   deleteMerchantDataFromAdminPanel,
   downloadCustomerDataExport,
@@ -14,6 +15,7 @@ import {
   fetchMerchantMultiLangSettings,
   fetchMerchantOverviewFromRequest,
   fetchMerchantSettings,
+  fetchWelcomePreview,
   settle,
   updateMerchantGuardrails,
   type CustomerDataExport,
@@ -151,19 +153,6 @@ function appendWelcomeTemplateToken(template: string, token: string) {
   return `${template}${needsSpacer ? '' : ' '}${token}`;
 }
 
-function buildWelcomeTemplatePreview(template: string, botName: string) {
-  const baseTemplate =
-    template.trim() ||
-    'Tekrar selamlar {{customer_first_name}}, "{{order_number}}" nolu siparişinize ait {{product_names}} elinize ulaşmış olmalı. Nasıl kullanacağınızı biliyor musunuz? Destek olmamızı ister misiniz?';
-
-  return baseTemplate
-    .replace(/\{\{\s*customer_first_name\s*\}\}/gi, 'Ayse')
-    .replace(/\{\{\s*order_number\s*\}\}/gi, '1212')
-    .replace(/\{\{\s*product_names\s*\}\}/gi, 'A serumu ve B kremi')
-    .replace(/\{\{\s*product_count\s*\}\}/gi, '2')
-    .replace(/\{\{\s*bot_name\s*\}\}/gi, botName.trim() || 'Recete');
-}
-
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticateEmbeddedAdmin(request);
   const [
@@ -172,6 +161,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     multiLangResult,
     guardrailsResult,
     dataExportsResult,
+    welcomePreview,
     plan,
   ] = await Promise.all([
     settle<ShopifyMerchantOverview>(fetchMerchantOverviewFromRequest(request), {
@@ -181,7 +171,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       subscription: null,
       metrics: { totalOrders: 0, activeUsers: 0, totalProducts: 0, responseRate: 0 },
       analytics: {
-        avgSentiment: 0,
         returnRate: 0,
         preventedReturns: 0,
         totalConversations: 0,
@@ -208,6 +197,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       custom_guardrails: [],
     }),
     settle<CustomerDataExport[]>(fetchCustomerDataExports(request), []),
+    fetchWelcomePreview(request).catch(() => null),
     getPlanSnapshotByDomain(session.shop),
   ]);
 
@@ -230,6 +220,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     multiLang: multiLangResult.value.settings,
     guardrails: guardrailsResult.value,
     dataExports: dataExportsResult.value,
+    welcomePreview,
     plan,
     dataUnavailable,
   };
@@ -261,7 +252,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       );
 
       const result = await persistMessagingSetup(request, session.shop, {
-        botName: String(formData.get('bot_name') || '').trim() || null,
+        // Empty, not null: null means "leave unchanged", so a cleared field came back.
+        botName: String(formData.get('bot_name') || '').trim(),
         tone:
           (String(formData.get('tone') || '').trim() as
             | 'friendly'
@@ -274,7 +266,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         emoji: formData.get('emoji') === 'on',
         aiVisionEnabled: formData.get('ai_vision_enabled') === 'on',
         notificationPhone: notificationPhone || null,
-        welcomeTemplate: String(formData.get('whatsapp_welcome_template') || '').trim() || null,
+        welcomeTemplate: String(formData.get('whatsapp_welcome_template') || '').trim(),
         messageSendMode:
           String(formData.get('message_send_mode') || 'always').trim() === 'all_products_required'
             ? 'all_products_required'
@@ -333,6 +325,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       }
       await updateMerchantGuardrails(request, [...existing, newGuardrail]);
       return { ok: true, intent, message: 'Custom guardrail added.' } satisfies ActionResult;
+    }
+
+    if (intent === 'delete-guardrail') {
+      const id = String(formData.get('guardrail_id') || '').trim();
+      // Read the stored list for the same reason as above.
+      const current = await fetchMerchantGuardrails(request);
+      if (!Array.isArray(current?.custom_guardrails)) {
+        return {
+          ok: false,
+          intent,
+          error: "Couldn't load your current guardrails. Refresh and try again.",
+        } satisfies ActionResult;
+      }
+      await updateMerchantGuardrails(
+        request,
+        current.custom_guardrails.filter((rule) => rule.id !== id)
+      );
+      return { ok: true, intent, message: 'Custom guardrail removed.' } satisfies ActionResult;
     }
 
     if (intent === 'wipe-merchant-data') {
@@ -407,6 +417,8 @@ export default function SettingsPage() {
     action: 'block',
     suggested_response: '',
   });
+  // The rule whose Remove was clicked once; the second click removes it.
+  const [removingRule, setRemovingRule] = useState<string | null>(null);
   const [wipeConfirmation, setWipeConfirmation] = useState('');
   // Collapsed by default: a store adjusting a setting should not scroll past
   // an irreversible delete form to get there.
@@ -498,11 +510,6 @@ export default function SettingsPage() {
   useActionToast(toastMessage, actionData, {
     duration: actionData?.intent === 'wipe-merchant-data' ? 8000 : undefined,
   });
-  const welcomeTemplatePreview = useMemo(
-    () => buildWelcomeTemplatePreview(formState.whatsapp_welcome_template, formState.bot_name),
-    [formState.bot_name, formState.whatsapp_welcome_template]
-  );
-
   const toggleServiceLanguage = (lang: string, checked: boolean) => {
     const next = checked
       ? [...selectedServiceLanguages, lang]
@@ -774,12 +781,6 @@ export default function SettingsPage() {
                     Send only if all products are defined in Recete
                   </s-option>
                 </s-select>
-                <s-banner tone="info">
-                  <s-paragraph>
-                    Recete sends this text as a normal WhatsApp message inside the 24-hour window.
-                    Outside that window, the platform handles template delivery automatically.
-                  </s-paragraph>
-                </s-banner>
                 <s-text-area
                   label="Welcome template body"
                   name="whatsapp_welcome_template"
@@ -790,7 +791,7 @@ export default function SettingsPage() {
                   }}
                   autocomplete="off"
                   rows={6}
-                  details="Supported placeholders are listed below."
+                  details="Leave empty to use Recete's built-in message. Supported placeholders are listed below."
                 />
                 <s-stack gap="small">
                   <s-text type="strong">Insert variables</s-text>
@@ -821,10 +822,12 @@ export default function SettingsPage() {
                   </s-stack>
                 </s-stack>
                 <s-box padding="base" background="base" borderRadius="base">
-                  <s-stack gap="small">
-                    <s-heading>Preview</s-heading>
-                    <s-paragraph>{welcomeTemplatePreview}</s-paragraph>
-                  </s-stack>
+                  <WelcomePreviewText
+                    template={formState.whatsapp_welcome_template}
+                    botName={formState.bot_name}
+                    language={persona.default_language || selectedServiceLanguages[0] || 'en'}
+                    welcome={data.welcomePreview}
+                  />
                 </s-box>
               </s-stack>
             </s-box>
@@ -1002,9 +1005,30 @@ export default function SettingsPage() {
                     {Array.isArray(guardrail.value) ? guardrail.value.join(', ') : guardrail.value}
                   </s-paragraph>
                 </s-stack>
-                <StatusBadge status={guardrail.action === 'block' ? 'failed' : 'pending'}>
-                  {guardrail.action}
-                </StatusBadge>
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <StatusBadge status={guardrail.action === 'block' ? 'failed' : 'pending'}>
+                    {guardrail.action}
+                  </StatusBadge>
+                  <s-button
+                    variant="tertiary"
+                    tone="critical"
+                    accessibilityLabel={`${removingRule === guardrail.id ? 'Confirm removing' : 'Remove'} ${guardrail.name}`}
+                    disabled={busy || saveBlocked}
+                    onClick={() => {
+                      if (removingRule !== guardrail.id) {
+                        setRemovingRule(guardrail.id);
+                        return;
+                      }
+                      setRemovingRule(null);
+                      submit(
+                        { intent: 'delete-guardrail', guardrail_id: guardrail.id },
+                        { method: 'post' }
+                      );
+                    }}
+                  >
+                    {removingRule === guardrail.id ? 'Confirm removal' : 'Remove'}
+                  </s-button>
+                </s-stack>
               </s-grid>
             </s-box>
           ))}

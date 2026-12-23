@@ -87,7 +87,6 @@ function buildPendingOverview(shop: string) {
       responseRate: 0,
     },
     analytics: {
-      avgSentiment: 0,
       returnRate: 0,
       preventedReturns: 0,
       totalConversations: 0,

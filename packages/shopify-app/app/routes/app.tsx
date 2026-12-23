@@ -288,7 +288,8 @@ function AppShell() {
   // 1040px — which includes the Shopify mobile app and most laptop admin
   // windows — leaving no way to move between pages at all. Until setup is
   // done, only the pages that setup needs are listed.
-  const visibleNavItems = setupProgress?.setupComplete ? navItems : setupNavItems;
+  const visibleNavItems =
+    setupProgress?.setupComplete || setupProgress?.planEnded ? navItems : setupNavItems;
 
   // Moving to another page: show a skeleton in its place at once. A small
   // spinner above the old page read as "nothing happened" when the next page
@@ -318,6 +319,7 @@ function AppShell() {
   const showSetupTrail =
     setupProgress &&
     !setupProgress.setupComplete &&
+    !setupProgress.planEnded &&
     location.pathname !== '/app' &&
     !(whatsappDown && setupProgress.nextStep === 'whatsapp');
 
@@ -363,6 +365,9 @@ function AppShell() {
                 />
               ) : null}
               <ChatLimitBanner usage={bootstrapData?.chatUsage ?? null} />
+              {setupProgress?.planEnded && location.pathname !== '/app' ? (
+                <PlanEndedBanner onBillingPage={location.pathname === '/app/billing'} />
+              ) : null}
               {showSetupTrail ? (
                 <SetupTrail
                   pathname={location.pathname}
@@ -490,6 +495,21 @@ function ChatLimitBanner({ usage }: { usage: { used: number; included: number } 
  * or Settings had no way back but the nav. On the next step's own page it says
  * which step this is; anywhere else it points at that step.
  */
+/** A store whose plan ended: it is set up, so no setup steps, only the way back. */
+function PlanEndedBanner({ onBillingPage }: { onBillingPage: boolean }) {
+  const navigate = useNavigate();
+  return (
+    <s-banner tone="warning" heading="Your Recete plan has ended">
+      <s-paragraph>Customers get no messages or answers until you choose a plan again.</s-paragraph>
+      {onBillingPage ? null : (
+        <s-button slot="secondary-actions" onClick={() => navigate('/app/billing')}>
+          Choose a plan
+        </s-button>
+      )}
+    </s-banner>
+  );
+}
+
 function SetupTrail({
   pathname,
   done,

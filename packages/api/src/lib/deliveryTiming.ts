@@ -10,6 +10,8 @@
  *   report delivery to Shopify;
  * - a fulfillment event with status 'delivered' (carrier tracking, or the
  *   merchant marking it delivered) starts the flow at once;
+ * - an order in several parcels waits for the last one, but no longer than the
+ *   same number of days after a parcel arrived;
  * - whichever comes first wins: the order is then 'delivered', and
  *   nextOrderStatus() keeps the later one from starting the flow again. A
  *   cancelled order is never moved to delivered.
@@ -118,7 +120,34 @@ export async function queueDeliveryFallback(shipped: NormalizedEvent) {
   return result;
 }
 
-const ORDER_NAME_QUERY = `query OrderName($id: ID!) { order(id: $id) { name } }`;
+const ORDER_DELIVERY_QUERY = `query OrderDelivery($id: ID!) {
+  order(id: $id) {
+    name
+    displayFulfillmentStatus
+    fulfillments(first: 50) { legacyResourceId status displayStatus }
+  }
+}`;
+
+interface OrderDelivery {
+  name: string;
+  displayFulfillmentStatus?: string;
+  fulfillments?: Array<{ legacyResourceId: string; status: string; displayStatus: string | null }>;
+}
+
+/**
+ * Whether part of the order has not arrived: an item not shipped yet, or a
+ * parcel not delivered. The reported parcel counts as delivered, as Shopify
+ * may not show its new status yet.
+ */
+export function hasPartsOutstanding(order: OrderDelivery, deliveredFulfillmentId?: string): boolean {
+  if (order.displayFulfillmentStatus && order.displayFulfillmentStatus !== 'FULFILLED') return true;
+  return (order.fulfillments ?? []).some(
+    (parcel) =>
+      parcel.status === 'SUCCESS' &&
+      parcel.displayStatus !== 'DELIVERED' &&
+      parcel.legacyResourceId !== deliveredFulfillmentId
+  );
+}
 
 /**
  * fulfillment_events/create: a carrier (or the merchant) reported progress on
@@ -127,17 +156,17 @@ const ORDER_NAME_QUERY = `query OrderName($id: ID!) { order(id: $id) { name } }`
  */
 export async function handleFulfillmentEventWebhook(input: {
   integration: { id: string; merchant_id: string; auth_data: unknown };
-  body: { id?: number | string; status?: string; happened_at?: string; order_id?: number | string };
+  body: { id?: number | string; fulfillment_id?: number | string; status?: string; happened_at?: string; order_id?: number | string };
 }): Promise<{ result: string }> {
   const { integration, body } = input;
   if (String(body.status || '').toLowerCase() !== 'delivered') return { result: 'ignored_status' };
   if (!body.order_id) return { result: 'ignored_no_order' };
 
   const credentials = await getShopifyAccessToken(integration);
-  const response = await shopifyGraphql<{ order: { name: string } | null }>(
+  const response = await shopifyGraphql<{ order: OrderDelivery | null }>(
     credentials.shop,
     credentials.accessToken,
-    ORDER_NAME_QUERY,
+    ORDER_DELIVERY_QUERY,
     { id: `gid://shopify/Order/${body.order_id}` },
     10_000
   );
@@ -147,8 +176,9 @@ export async function handleFulfillmentEventWebhook(input: {
     if (isTransientShopifyError(error)) throw error;
     logger.warn({ merchantId: integration.merchant_id, error: error.message }, 'Shopify refused the order lookup');
   }
-  const orderName = response.data?.order?.name;
-  if (!orderName) return { result: 'ignored_unknown_order' };
+  const order = response.data?.order;
+  const orderName = order?.name;
+  if (!order || !orderName) return { result: 'ignored_unknown_order' };
 
   // What we stored for this order (customer, items, locale) when it came in.
   const { data: rows, error: storedError } = await getSupabaseServiceClient()
@@ -164,6 +194,16 @@ export async function handleFulfillmentEventWebhook(input: {
   if (!stored) return { result: 'ignored_order_not_seen' };
 
   const happenedAt = body.happened_at || new Date().toISOString();
+  if (hasPartsOutstanding(order, body.fulfillment_id ? String(body.fulfillment_id) : undefined)) {
+    // The guide goes out once, for the whole order, so it waits for the other
+    // parcels. They may never be tracked or shipped, hence the fallback.
+    await queueDeliveryFallback({
+      ...stored,
+      occurred_at: happenedAt,
+      order: { ...stored.order, shipped_at: happenedAt } as NormalizedEvent['order'],
+    });
+    return { result: 'waiting_for_other_parcels' };
+  }
   const result = await storeAndQueue(carrierDeliveryEvent(stored, happenedAt), `fulfillment-event-${body.id ?? happenedAt}`);
   return { result: result.queued ? 'delivered_queued' : 'duplicate' };
 }

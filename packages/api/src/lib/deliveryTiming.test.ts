@@ -42,6 +42,7 @@ import {
   carrierDeliveryEvent,
   estimatedDeliveryEvent,
   handleFulfillmentEventWebhook,
+  hasPartsOutstanding,
   nextOrderStatus,
   queueDeliveryFallback,
 } from './deliveryTiming';
@@ -164,6 +165,43 @@ describe('handleFulfillmentEventWebhook', () => {
       payload: { order: { delivered_at: '2026-10-22T15:30:00Z', delivery_source: 'carrier' } },
     });
     expect((addCommerceEventJob.mock.calls[0] as any)[1]).toEqual({ delayMs: 0 });
+  });
+
+  it('an order in several parcels waits for the last one, with a fallback', async () => {
+    db.storedPayload = shipped as any;
+    const parcels = (second: string) => ({
+      data: {
+        order: {
+          name: '#1001',
+          displayFulfillmentStatus: 'FULFILLED',
+          fulfillments: [
+            // Not updated in Shopify yet, but it is the one the event reports.
+            { legacyResourceId: '1', status: 'SUCCESS', displayStatus: 'IN_TRANSIT' },
+            { legacyResourceId: '2', status: 'SUCCESS', displayStatus: second },
+          ],
+        },
+      },
+    });
+    const body = { id: 77, fulfillment_id: 1, status: 'delivered', happened_at: new Date().toISOString(), order_id: 5001 };
+
+    shopifyGraphql.mockResolvedValue(parcels('IN_TRANSIT'));
+    expect(await handleFulfillmentEventWebhook({ integration, body })).toEqual({ result: 'waiting_for_other_parcels' });
+    expect(db.inserted[0]).toMatchObject({ payload: { order: { delivery_source: 'estimated' } } });
+    expect((addCommerceEventJob.mock.calls[0] as any)[1].delayMs).toBeGreaterThan(3.9 * 24 * 3600 * 1000);
+
+    shopifyGraphql.mockResolvedValue(parcels('DELIVERED'));
+    expect(await handleFulfillmentEventWebhook({ integration, body })).toEqual({ result: 'delivered_queued' });
+  });
+
+  it('counts unshipped items as outstanding, and not cancelled parcels', () => {
+    expect(hasPartsOutstanding({ name: '#1', displayFulfillmentStatus: 'PARTIALLY_FULFILLED', fulfillments: [] })).toBe(true);
+    expect(
+      hasPartsOutstanding({
+        name: '#1',
+        displayFulfillmentStatus: 'FULFILLED',
+        fulfillments: [{ legacyResourceId: '3', status: 'CANCELLED', displayStatus: 'CANCELED' }],
+      })
+    ).toBe(false);
   });
 
   it('a throttled answer fails the webhook, so Shopify sends the delivery again', async () => {

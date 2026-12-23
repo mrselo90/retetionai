@@ -35,7 +35,6 @@ const EMPTY_OVERVIEW: ShopifyMerchantOverview = {
   subscription: null,
   metrics: { totalOrders: 0, activeUsers: 0, totalProducts: 0, responseRate: 0 },
   analytics: {
-    avgSentiment: 0,
     returnRate: 0,
     preventedReturns: 0,
     totalConversations: 0,
