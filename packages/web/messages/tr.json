@@ -1630,5 +1630,132 @@
         "message": "Lütfen tekrar deneyin."
       }
     }
+  },
+  "Help": {
+    "metaTitle": "Yardım ve SSS — Recete",
+    "metaDescription": "Recete'yi Shopify'da nasıl kurarsınız, müşterileriniz WhatsApp'ta ne alır ve sık sorulan soruların yanıtları.",
+    "eyebrow": "Yardım",
+    "title": "Recete'yi kurun, sorularınıza yanıt bulun",
+    "intro": "Recete, sipariş teslim edildikten sonra müşterinize WhatsApp'tan kullanım rehberi gönderir. Soruları yapay zekâ yanıtlar, ekibiniz istediğinde devralır.",
+    "jumpSetup": "Kurulum rehberi",
+    "jumpFaq": "Sorular ve yanıtlar",
+    "setupTitle": "Kurulum rehberi",
+    "setupIntro": "Uygulamanın ana sayfası kalan adımları gösterir. Uygulama ekranları İngilizcedir.",
+    "steps": [
+      {
+        "title": "Uygulamayı yükleyin",
+        "body": "Recete'yi Shopify App Store'dan ekleyip Shopify yönetici panelinizde açın. Plan seçmeden önce ana sayfada en fazla 3 ürününüz için taslak rehber oluşturup nasıl göründüğüne bakabilirsiniz."
+      },
+      {
+        "title": "Plan seçin",
+        "body": "Her plan 14 günlük ücretsiz denemeyle başlar ve onayı Shopify'da verirsiniz. Ardından Recete, ürün açıklamalarınızdan rehber taslakları hazırlamaya başlar: tek seferde en fazla 50 ürün, planınızın ürün sınırı içinde."
+      },
+      {
+        "title": "WhatsApp'ı bağlayın",
+        "body": "Integrations sayfasında Link WhatsApp'ı seçin ve QR kodunu okutun: telefonunuzda WhatsApp, Ayarlar, Bağlı cihazlar, Cihaz bağla. Kişisel numaranızı değil, mağazanıza ait bir numarayı kullanın."
+      },
+      {
+        "title": "Rehberleri kontrol edin",
+        "body": "Products sayfasını açın, taslakları okuyun, yanlış veya eksik olanı düzeltin. Yapay zekâ soruları yanıtlarken aynı bilgileri kullanır."
+      },
+      {
+        "title": "Karşılama mesajını kontrol edin",
+        "body": "Şablonu boş bırakırsanız kullanım rehberini içeren hazır mesaj gönderilir; isterseniz kendi mesajınızı yazın. Sayfada önizleme görürsünüz."
+      },
+      {
+        "title": "Müşterilerden izin alın",
+        "body": "Recete yalnızca izin veren müşterilere yazar. Ödeme sayfanızdaki izin metninde WhatsApp'tan söz edin ve ödeme düzenleyicisinden teşekkür sayfanıza WhatsApp izin bloğunu ekleyin."
+      }
+    ],
+    "faqTitle": "Sorular ve yanıtlar",
+    "groups": [
+      {
+        "title": "Mesajlar",
+        "items": [
+          {
+            "q": "Müşteri neyi, ne zaman alır?",
+            "a": "Sipariş teslim edilince kullanım rehberini içeren bir karşılama mesajı, 3 gün sonra bir hal hatır mesajı, 14 gün sonra da bir takip mesajı. Siparişte birden çok ürün varsa ilk mesajda her biri için kısa bir not bulunur."
+          },
+          {
+            "q": "Mesajlar hangi saatlerde gönderilir?",
+            "a": "Otomatik mesajlar tüm mağazalar için İstanbul saatiyle 09.00 ile 20.00 arasında gönderilir. Bu saatler şimdilik değiştirilemez. Müşterinin kendi mesajına yanıt ise her saatte gidebilir."
+          },
+          {
+            "q": "Kargo firması teslimatı bildirmezse ne olur?",
+            "a": "Kargoya verildi olarak işaretlenen Shopify siparişlerinde Recete birkaç gün bekler, teslim edildiğini varsayar ve mesajı gönderir."
+          },
+          {
+            "q": "Sipariş iptal veya iade edilirse ne olur?",
+            "a": "O sipariş için bekleyen mesajlar iptal edilir."
+          }
+        ]
+      },
+      {
+        "title": "Yapay zekâ yanıtları ve ekibiniz",
+        "items": [
+          {
+            "q": "Yanıtlar nereden geliyor?",
+            "a": "Recete'deki ürün bilgilerinizden ve rehberlerinizden. Yapay zekâ yine de hata yapabilir; rehberlerinizi kontrol edin ve konuşmaları zaman zaman okuyun. Asistan ilk mesajında yapay zekâ olduğunu belirtir."
+          },
+          {
+            "q": "Yapay zekâ hangi dilleri destekliyor?",
+            "a": "İngilizce, Türkçe, Almanca, Macarca ve Yunanca. Mağazanızın hangi dillerde yanıt vereceğini Settings sayfasında seçersiniz. Müşteri başka bir dilde yazarsa yanıt, seçtiğiniz dillerden birinde gelir."
+          },
+          {
+            "q": "Ekibim konuşmayı nasıl devralır?",
+            "a": "Müşteri bir insanla görüşmek isterse konuşma yanıtınızı bekliyor olarak işaretlenir ve yapay zekâ o konuşmada yanıt vermeyi bırakır. Uygulamadaki Conversations sayfasından yanıtlayın, işiniz bitince konuşmayı yeniden yapay zekâya bırakın."
+          }
+        ]
+      },
+      {
+        "title": "WhatsApp ve izin",
+        "items": [
+          {
+            "q": "Mesajlar hangi numaradan gider?",
+            "a": "Mağazanızın kendi numarasından. Numara, WhatsApp Web gibi bağlı cihaz olarak eklenir. Bu, WhatsApp'ın resmî Business API'si değildir ve WhatsApp otomatik mesaj gönderen numaraları kısıtlayabilir."
+          },
+          {
+            "q": "Hangi müşterilere yazılır?",
+            "a": "Yalnızca Shopify'da pazarlama izni veren müşterilere; örneğin ödeme sırasında veya teşekkür sayfasındaki izin kutusuyla. İzin, planlanan her mesajdan önce yeniden kontrol edilir."
+          },
+          {
+            "q": "Müşteri mesajları nasıl durdurur?",
+            "a": "STOP veya DUR yazarak. O müşteri için bekleyen mesajlar iptal edilir."
+          }
+        ]
+      },
+      {
+        "title": "Planlar ve ödeme",
+        "items": [
+          {
+            "q": "Ücreti ne kadar?",
+            "a": "Aylık Starter 29 $, Growth 69 $, Pro 169 $; yıllık ise 290 $, 690 $ ve 1.690 $. Ödeme Shopify faturanız üzerinden yapılır."
+          },
+          {
+            "q": "Aylık kotaya neler sayılır?",
+            "a": "Yalnızca yapay zekânın müşteri sorularına verdiği yanıtlar: Starter'da 150, Growth'ta 1.000, Pro'da 3.000. Teslimat sonrası mesajlar sayılmaz."
+          },
+          {
+            "q": "Kota dolunca ne olur?",
+            "a": "Yeni sorular ekibinize yönlendirilir ve müşteriye mağazadan birinin döneceği söylenir. Ek ücret alınmaz. Yapay zekâ yanıtları ertesi ay veya planınızı yükseltince yeniden başlar."
+          }
+        ]
+      },
+      {
+        "title": "Veriler",
+        "items": [
+          {
+            "q": "Müşteri verileri nasıl işlenir?",
+            "a": "Recete verileri sizin adınıza işler. Telefon numaraları şifreli saklanır, Shopify'dan gelen müşteri verisi ve silme talepleri otomatik karşılanır. Yapay zekâ yanıtları için kullandığımız OpenAI dahil tüm sağlayıcılar Gizlilik Politikası'nda listelenir."
+          }
+        ]
+      }
+    ],
+    "moreTitle": "Hâlâ yardıma mı ihtiyacınız var?",
+    "moreBody": "Mağaza adresinizi ve ne yapmaya çalıştığınızı yazın.",
+    "emailUs": "Desteğe yazın",
+    "gdprLink": "WhatsApp ve GDPR kontrol listesi",
+    "privacyLink": "Gizlilik Politikası",
+    "homeLink": "Ana sayfaya dön"
   }
 }

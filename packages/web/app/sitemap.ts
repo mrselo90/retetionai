@@ -6,6 +6,7 @@ const PUBLIC_PATHS = [
   '',
   '/about',
   '/contact',
+  '/help',
   '/privacy',
   '/terms',
   '/security',
