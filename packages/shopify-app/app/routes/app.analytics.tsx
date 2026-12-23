@@ -3,6 +3,7 @@ import { useLoaderData } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
 import { shellSetupProgress, useAppBootstrapData } from './app';
+import { analyticsStatus } from '../lib/analyticsStatus';
 import {
   fetchMerchantOverviewFromRequest,
   settle,
@@ -83,7 +84,16 @@ export default function AnalyticsPage() {
   const hasConversations = data.analytics.totalConversations > 0;
   const hasAnalyticsSignals =
     hasConversations || data.analytics.preventedReturns > 0 || data.analytics.returnRate > 0;
-  const onboardingIncomplete = !hasBilling || !hasProducts || !hasMessagingConfigured;
+  // An unread status is not "down": the shell's banner treats it the same way.
+  const whatsappDown =
+    progress.whatsappRequired && !progress.hasWhatsApp && !progress.whatsappUnknown;
+  // A store that has data keeps seeing it when its number drops; one without
+  // data is still waiting for this step, not for customers.
+  const onboardingIncomplete =
+    !hasBilling ||
+    !hasProducts ||
+    !hasMessagingConfigured ||
+    (whatsappDown && !hasAnalyticsSignals);
   const readyNoData = !onboardingIncomplete && !hasAnalyticsSignals;
   const isPro = data.analyticsLevel === 'ADVANCED';
   const analyticsState: 'onboarding_incomplete' | 'ready_no_data' | 'has_data' =
@@ -100,27 +110,26 @@ export default function AnalyticsPage() {
       ? { content: 'Add products', url: '/app/products' }
       : !hasMessagingConfigured
         ? { content: 'Configure messaging', url: '/app/setup/messaging' }
-        : { content: 'Open conversations', url: '/app/conversations' };
+        : whatsappDown
+          ? { content: 'Connect WhatsApp', url: '/app/integrations' }
+          : { content: 'Open conversations', url: '/app/conversations' };
+
+  const status = analyticsStatus({
+    whatsappDown,
+    totalConversations: data.analytics.totalConversations,
+    responseRate: data.metrics.responseRate,
+  });
 
   const primaryAction =
     analyticsState === 'onboarding_incomplete'
       ? setupAction
       : analyticsState === 'ready_no_data'
         ? { content: 'Start conversations', url: '/app/conversations' }
-        : data.metrics.responseRate < 25
-          ? { content: 'Adjust messaging settings', url: '/app/settings' }
-          : { content: 'Review buyer threads', url: '/app/conversations' };
+        : status.recommendation.action;
 
   const topInsight =
     analyticsState === 'has_data'
-      ? {
-          title: data.metrics.responseRate < 25 ? 'Quality risk detected' : 'Analytics is active',
-          description:
-            data.metrics.responseRate < 25
-              ? 'Response quality is below target. Prioritize message quality and escalation handling.'
-              : 'You now have live analytics signals for retention and conversation performance.',
-          tone: data.metrics.responseRate < 25 ? ('attention' as const) : ('success' as const),
-        }
+      ? { title: status.title, description: status.description, tone: status.tone }
       : analyticsState === 'ready_no_data'
         ? {
             title: 'Setup is complete. Waiting for first interactions',
@@ -132,24 +141,6 @@ export default function AnalyticsPage() {
             description: 'Complete setup to unlock customer analytics and performance insights.',
             tone: 'attention' as const,
           };
-
-  const recommendationCard =
-    data.metrics.responseRate < 25
-      ? {
-          title: 'Raise response quality',
-          description:
-            'Low response rate suggests message relevance, tone, or timing needs adjustment.',
-          action: {
-            content: 'Adjust messaging settings',
-            url: '/app/settings',
-          },
-        }
-      : {
-          title: 'Maintain healthy performance',
-          description:
-            'Current signals are stable. Continue routine thread review and incremental improvements.',
-          action: { content: 'Review buyer threads', url: '/app/conversations' },
-        };
 
   const setupDependencies: SetupDependencyItem[] = [
     {
@@ -179,18 +170,31 @@ export default function AnalyticsPage() {
           ? 'Configure bot and WhatsApp settings.'
           : 'Available after product sync.',
     },
+    ...(progress.whatsappRequired
+      ? [
+          {
+            label: 'WhatsApp number',
+            state: progress.hasWhatsApp
+              ? ('completed' as const)
+              : hasBilling && hasProducts && hasMessagingConfigured
+                ? ('current' as const)
+                : ('locked' as const),
+            hint: progress.hasWhatsApp
+              ? 'Your number is linked.'
+              : progress.whatsappUnknown
+                ? "Couldn't check the connection right now."
+                : "Link your store's WhatsApp number to send messages.",
+          },
+        ]
+      : []),
     {
       label: 'First conversations',
-      state: hasConversations
-        ? 'completed'
-        : hasBilling && hasProducts && hasMessagingConfigured
-          ? 'current'
-          : 'locked',
+      state: hasConversations ? 'completed' : !onboardingIncomplete ? 'current' : 'locked',
       hint: hasConversations
         ? 'Analytics is receiving conversation data.'
-        : hasBilling && hasProducts && hasMessagingConfigured
+        : !onboardingIncomplete
           ? 'Waiting for first customer interactions.'
-          : 'Available after messaging setup.',
+          : 'Available after the steps above.',
     },
   ];
 
@@ -217,7 +221,7 @@ export default function AnalyticsPage() {
             ? 'In progress'
             : analyticsState === 'ready_no_data'
               ? 'Ready'
-              : 'Live'
+              : status.label
         }
       />
 
@@ -329,10 +333,10 @@ export default function AnalyticsPage() {
             subtitle="Generated from current analytics signals."
           >
             <ActionCard
-              title={recommendationCard.title}
-              description={recommendationCard.description}
-              status={data.metrics.responseRate < 25 ? 'failed' : 'active'}
-              action={recommendationCard.action}
+              title={status.recommendation.title}
+              description={status.recommendation.description}
+              status={status.recommendation.status}
+              action={status.recommendation.action}
             />
           </SectionCard>
         </>
