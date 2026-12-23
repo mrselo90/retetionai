@@ -11,7 +11,7 @@ export type AnalyticsStatus = {
   recommendation: {
     title: string;
     description: string;
-    status: 'failed' | 'pending' | 'active';
+    badge?: { label: string; tone: 'attention' | 'critical' | 'success' };
     action: { content: string; url: string };
   };
 };
@@ -37,7 +37,7 @@ export function analyticsStatus(input: {
       recommendation: {
         title: 'Connect WhatsApp',
         description: "Link your store's WhatsApp number to start sending messages again.",
-        status: 'failed',
+        badge: { label: 'Action needed', tone: 'critical' },
         action: { content: 'Connect WhatsApp', url: '/app/integrations' },
       },
     };
@@ -53,7 +53,6 @@ export function analyticsStatus(input: {
       recommendation: {
         title: 'Read your first conversations',
         description: 'Check that the answers fit your products and your tone.',
-        status: 'pending',
         action: reviewThreads,
       },
     };
@@ -71,7 +70,7 @@ export function analyticsStatus(input: {
         title: 'Raise response quality',
         description:
           'Low response rate suggests message relevance, tone, or timing needs adjustment.',
-        status: 'failed',
+        badge: { label: 'Needs attention', tone: 'attention' },
         action: { content: 'Adjust messaging settings', url: '/app/settings' },
       },
     };
@@ -87,7 +86,7 @@ export function analyticsStatus(input: {
       title: 'Maintain healthy performance',
       description:
         'Current signals are stable. Continue routine thread review and incremental improvements.',
-      status: 'active',
+      badge: { label: 'On track', tone: 'success' },
       action: reviewThreads,
     },
   };
