@@ -406,8 +406,7 @@ async function buildMerchantOverviewResponse(
     }
 
     // Counts only: this used to load every conversation with its full history
-    // on each overview request. resolvedConversations holds the ones with a
-    // second message (history->1 exists); the reply rate is counted apart.
+    // on each overview request. Resolved means marked resolved, not answered.
     const [
       { count: conversationTotal },
       { count: resolvedConversationTotal },
@@ -423,7 +422,7 @@ async function buildMerchantOverviewResponse(
           .from('conversations')
           .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
           .eq('users.merchant_id', merchantId)
-          .not('history->1', 'is', null),
+          .eq('conversation_status', 'resolved'),
         serviceClient
           .from('orders')
           .select('*', { count: 'exact', head: true })
