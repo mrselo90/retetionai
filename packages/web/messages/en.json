@@ -128,13 +128,13 @@
       },
       "kpi": {
         "ordersReceived": "Orders Received",
-        "ordersReceivedHint": "Total synced orders",
+        "ordersReceivedHint": "This month",
         "ordersReceivedDetail": "Orders pulled from Shopify into Recete.",
         "activeCustomers": "Active Customers",
-        "activeCustomersHint": "Last 30 days",
+        "activeCustomersHint": "Opted in to WhatsApp",
         "activeCustomersDetail": "Customers who interacted recently.",
         "whatsappMessages": "WhatsApp Messages Sent",
-        "whatsappMessagesHint": "Automated + manual",
+        "whatsappMessagesHint": "Automatic, this month (replies not counted)",
         "whatsappMessagesDetail": "Total outbound messages from your bot/team.",
         "replyRate": "Customer Reply Rate",
         "replyRateHint": "Conversation engagement",
@@ -1777,7 +1777,9 @@
       "opt_out": "Opted out"
     },
     "conversation": {
-      "active": "Active"
+      "ai": "AI",
+      "human": "Human",
+      "resolved": "Resolved"
     },
     "feedback": {
       "pending": "Pending",

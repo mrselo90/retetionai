@@ -128,13 +128,13 @@
       },
       "kpi": {
         "ordersReceived": "Alınan siparişler",
-        "ordersReceivedHint": "Toplam senkronize sipariş",
+        "ordersReceivedHint": "Bu ay",
         "ordersReceivedDetail": "Shopify’dan Recete’ye çekilen siparişler.",
         "activeCustomers": "Aktif müşteriler",
-        "activeCustomersHint": "Son 30 gün",
+        "activeCustomersHint": "WhatsApp izni verenler",
         "activeCustomersDetail": "Yakın zamanda etkileşimde bulunan müşteriler.",
         "whatsappMessages": "Gönderilen WhatsApp mesajları",
-        "whatsappMessagesHint": "Otomatik + manuel",
+        "whatsappMessagesHint": "Bu ay otomatik gönderilenler (yanıtlar hariç)",
         "whatsappMessagesDetail": "Bot/ekibinizden giden toplam mesajlar.",
         "replyRate": "Müşteri yanıt oranı",
         "replyRateHint": "Konuşma etkileşimi",
@@ -1777,7 +1777,9 @@
       "opt_out": "İzni geri çekti"
     },
     "conversation": {
-      "active": "Etkin"
+      "ai": "Yapay zekâ",
+      "human": "İnsan",
+      "resolved": "Çözüldü"
     },
     "feedback": {
       "pending": "Bekliyor",
