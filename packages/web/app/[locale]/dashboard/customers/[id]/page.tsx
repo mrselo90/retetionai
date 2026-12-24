@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
+import { useStatusLabel } from '@/lib/useStatusLabel';
 import { Badge, Button, EmptyState } from '@/components/recete';
 import type { BadgeTone } from '@/components/recete';
 import { Link } from '@/i18n/routing';
@@ -12,7 +13,7 @@ import {
   Users, ShoppingBag, MessageSquare, TrendingUp, Calendar,
   ArrowLeft, Star,
 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 const SEGMENT_TONES: Record<string, BadgeTone> = {
   champions: 'success',
@@ -48,6 +49,8 @@ interface CustomerDetail {
 export default function CustomerDetailPage() {
   const t = useTranslations('CustomerDetail');
   const tc = useTranslations('Customers');
+  const statusLabel = useStatusLabel();
+  const locale = useLocale();
   const params = useParams();
   const router = useRouter();
   const customerId = params.id as string;
@@ -78,7 +81,7 @@ export default function CustomerDetailPage() {
   }, [customerId]);
 
   const formatDate = (d: string) =>
-    new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    new Date(d).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
   if (loading) {
     return (
@@ -149,7 +152,7 @@ export default function CustomerDetailPage() {
               {customer.phone}{customer.email ? ` • ${customer.email}` : ''}
             </p>
             <p className="r-hint">
-              {t('registered')}: {formatDate(customer.createdAt)} • {t('consent')}: {customer.consent}
+              {t('registered')}: {formatDate(customer.createdAt)} • {t('consent')}: {statusLabel('consent', customer.consent)}
             </p>
           </div>
         </div>
@@ -161,17 +164,17 @@ export default function CustomerDetailPage() {
           <div className="r-card r-card-tight flex flex-col items-center gap-1 text-center">
             <ShoppingBag className="w-5 h-5 mb-1 text-muted-foreground" aria-hidden="true" />
             <p className="r-table-strong" style={{ fontSize: 'var(--r-text-lg)' }}>{String(customer.metrics.orderCount)}</p>
-            <p className="r-hint">Orders</p>
+            <p className="r-hint">{t('metricOrders')}</p>
           </div>
           <div className="r-card r-card-tight flex flex-col items-center gap-1 text-center">
             <MessageSquare className="w-5 h-5 mb-1 text-muted-foreground" aria-hidden="true" />
             <p className="r-table-strong" style={{ fontSize: 'var(--r-text-lg)' }}>{String(customer.metrics.totalConversations)}</p>
-            <p className="r-hint">Conversations</p>
+            <p className="r-hint">{t('metricConversations')}</p>
           </div>
           <div className="r-card r-card-tight flex flex-col items-center gap-1 text-center">
             <Star className="w-5 h-5 mb-1 text-muted-foreground" aria-hidden="true" />
             <p className="r-table-strong" style={{ fontSize: 'var(--r-text-lg)' }}>{String(customer.metrics.avgSentiment || '—')}</p>
-            <p className="r-hint">Avg. Sentiment</p>
+            <p className="r-hint">{t('metricSentiment')}</p>
           </div>
           <div className="r-card r-card-tight flex flex-col items-center gap-1 text-center">
             <TrendingUp className="w-5 h-5 mb-1 text-muted-foreground" aria-hidden="true" />
@@ -199,7 +202,7 @@ export default function CustomerDetailPage() {
                       <p className="r-table-strong">{`#${order.externalOrderId}`}</p>
                       <p className="r-hint">{formatDate(order.createdAt)}</p>
                     </div>
-                    <Badge tone={order.status === 'delivered' ? 'success' : 'neutral'}>{order.status}</Badge>
+                    <Badge tone={order.status === 'delivered' ? 'success' : 'neutral'}>{statusLabel('order', order.status)}</Badge>
                   </div>
                 ))}
               </div>
@@ -217,7 +220,7 @@ export default function CustomerDetailPage() {
                   <Link key={conv.id} href={`/dashboard/conversations/${conv.id}`} className="block p-3 bg-muted/50 rounded-lg hover:bg-muted transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 flex-col gap-1">
-                        <p className="r-table-strong">{`${conv.messageCount} messages`}</p>
+                        <p className="r-table-strong">{t('messages', { count: conv.messageCount })}</p>
                         <p className="r-hint">{formatDate(conv.updatedAt)}</p>
                       </div>
                       <Badge tone={conv.status === 'human' ? 'danger' : conv.status === 'resolved' ? 'success' : 'neutral'}>
@@ -234,7 +237,7 @@ export default function CustomerDetailPage() {
         {/* Feedback */}
         {customer.feedback.length > 0 && (
           <section className="r-card flex flex-col gap-3">
-            <h2 className="r-card-title">Feedback</h2>
+            <h2 className="r-card-title">{t('feedback')}</h2>
             <div className="space-y-3">
               {customer.feedback.map((fb) => (
                 <div key={fb.id} className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 p-3">
@@ -244,7 +247,7 @@ export default function CustomerDetailPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     {fb.rating && <span className="r-table-strong">{`${fb.rating}/10`}</span>}
-                    <Badge tone={fb.status === 'completed' ? 'success' : 'neutral'}>{fb.status}</Badge>
+                    <Badge tone={fb.status === 'completed' ? 'success' : 'neutral'}>{statusLabel('feedback', fb.status)}</Badge>
                   </div>
                 </div>
               ))}

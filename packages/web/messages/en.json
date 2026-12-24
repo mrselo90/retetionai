@@ -1188,7 +1188,12 @@
     "statusResolved": "Resolved",
     "statusAi": "AI",
     "feedbackNps": "NPS",
-    "feedbackReview": "Review Request"
+    "feedbackReview": "Review Request",
+    "metricOrders": "Orders",
+    "metricConversations": "Conversations",
+    "metricSentiment": "Avg. sentiment",
+    "messages": "{count, plural, one {# message} other {# messages}}",
+    "feedback": "Feedback"
   },
   "ConversationDetail": {
     "context": {
@@ -1244,7 +1249,7 @@
     "placeholderReply": "Type message to customer...",
     "send": "Send",
     "sending": "Sending…",
-    "humanModeNote": "Human mode active. Sending a message will switch to human mode.",
+    "takeOverNote": "AI is answering. If you send a message, it pauses and you take over.",
     "startAi": "Start AI",
     "stopAi": "Stop AI",
     "resolved": "Resolved",
@@ -1757,5 +1762,28 @@
     "gdprLink": "WhatsApp & GDPR checklist",
     "privacyLink": "Privacy Policy",
     "homeLink": "Back to home"
+  },
+  "Status": {
+    "order": {
+      "created": "Created",
+      "shipped": "Shipped",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled",
+      "returned": "Returned"
+    },
+    "consent": {
+      "pending": "Pending",
+      "opt_in": "Opted in",
+      "opt_out": "Opted out"
+    },
+    "conversation": {
+      "active": "Active"
+    },
+    "feedback": {
+      "pending": "Pending",
+      "sent": "Sent",
+      "completed": "Completed",
+      "skipped": "Skipped"
+    }
   }
 }
