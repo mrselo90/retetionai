@@ -2,7 +2,7 @@
 
 /**
  * Shown where merchants set up the messages customers receive: Recete only
- * messages customers with marketing consent, so the merchant's checkout wording
+ * messages customers with WhatsApp consent, so the merchant's checkout wording
  * and privacy notice have to cover WhatsApp. Links to the full checklist.
  */
 

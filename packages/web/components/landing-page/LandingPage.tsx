@@ -275,7 +275,7 @@ const HERO_SCRIPT = [
   { side: 'in', text: 'Oh! Trying now. Thanks 🙏', time: '10:44' },
   {
     side: 'out',
-    text: "I'll check back tomorrow. If it still sticks I'll send a replacement, no questions.",
+    text: "If it still sticks after that, tell me here and I'll get someone from the team.",
     time: '10:44',
     tick: true,
   },
@@ -339,7 +339,7 @@ function HeroPhone() {
       </div>
       <div className="lphone-tag" style={{ bottom: 70, left: -30 }}>
         <span className="ltdot" />
-        return prevented · +£84
+        return prevented
       </div>
       <div className="lphone">
         <div className="lphone-screen">
@@ -511,8 +511,8 @@ const FEATURES = [
   {
     icon: 'chat' as IconName,
     title: 'Post-purchase WhatsApp engagement',
-    body: 'Personalized messages at the moments that matter — welcome, usage tips, check-ins, win-backs. Configured once, sent forever.',
-    tags: ['T+0 welcome', 'T+3 usage', 'T+14 feedback'],
+    body: 'Personalized messages at the moments that matter — a usage guide on delivery, then check-ins on day 3 and day 14. Set up once, sent for every order.',
+    tags: ['Delivery guide', 'Day 3 check-in', 'Day 14 follow-up'],
   },
   {
     icon: 'sparkle' as IconName,
@@ -612,15 +612,14 @@ const SCENARIOS = [
       },
       {
         side: 'out',
-        text: 'Hey Lena, sorry to hear that. Ceramic just needs a different warm-up — can I send you a 30s clip?',
+        text: 'Hey Lena, sorry to hear that. Ceramic just needs a different warm-up — can I send you the steps?',
         time: '10:42',
         tick: true,
       },
       { side: 'in', text: 'Sure', time: '10:43' },
       {
         side: 'out',
-        img: 'video · seasoning your pan',
-        text: "Heat on medium 90s, swirl 1 tsp of oil, then cook. If it still sticks tomorrow I'll send a replacement, no questions.",
+        text: "Heat on medium for 90s, swirl 1 tsp of oil, then cook. If it still sticks, tell me here and I'll get someone from the team.",
         time: '10:43',
         tick: true,
       },
@@ -628,36 +627,36 @@ const SCENARIOS = [
     ],
   },
   {
-    id: 'reorder',
-    title: 'Time to reorder',
-    desc: 'Coffee runs out around day 28. Recete checks in, offers a one-tap reorder link.',
+    id: 'photo',
+    title: 'Customer sends a photo',
+    desc: 'On Growth and Pro, Recete looks at the photo and answers from your product guide.',
     script: [
       {
-        side: 'out',
-        text: "Morning Mark — by our maths, you're on your last 4 cups of the Ethiopia Guji ☕",
+        side: 'in',
+        img: 'photo · coffee grounds',
+        text: 'Is this grind right for the filter?',
         time: '08:15',
-        tick: true,
       },
       {
         side: 'out',
-        text: 'Want me to queue another bag for Friday delivery? Same as last time, free shipping.',
+        text: 'That looks a little fine for filter, Mark. The guide for this coffee suggests medium, about like sea salt.',
         time: '08:15',
         tick: true,
       },
-      { side: 'in', text: 'Yes please. Make it 2?', time: '08:31' },
+      { side: 'in', text: 'Ah, that explains the bitter taste', time: '08:16' },
       {
         side: 'out',
-        text: 'Done. 2 × Guji on the way Friday. Confirmation just sent.',
-        time: '08:31',
+        text: 'Exactly. Go two steps coarser and keep the brew around 3 minutes.',
+        time: '08:16',
         tick: true,
       },
-      { side: 'in', text: 'Brilliant.', time: '08:32' },
+      { side: 'in', text: 'Brilliant, thanks.', time: '08:17' },
     ],
   },
   {
-    id: 'review',
-    title: 'Day-14 check-in & review',
-    desc: 'Genuine feedback request with a one-tap path to either review or escalate.',
+    id: 'checkin',
+    title: 'Day-14 check-in',
+    desc: 'Asks how it is going. A happy customer can get product suggestions; a problem goes to your team.',
     script: [
       {
         side: 'out',
@@ -668,17 +667,17 @@ const SCENARIOS = [
       { side: 'in', text: 'Genuinely good. Less dryness.', time: '19:11' },
       {
         side: 'out',
-        text: 'Love that. Would you share a quick word so others know? One tap →',
+        text: 'Love that. Keep using it morning and evening on slightly damp skin.',
         time: '19:11',
         tick: true,
       },
-      { side: 'in', img: 'review submitted · 5★', text: 'Done!', time: '19:13' },
       {
         side: 'out',
-        text: 'Thank you 🙏 enjoy a 10% code for next time: SELIN10',
-        time: '19:13',
+        text: '1. Gentle cleanser: shop.example/cleanser',
+        time: '19:11',
         tick: true,
       },
+      { side: 'in', text: 'Oh nice, will have a look', time: '19:13' },
     ],
   },
 ];
@@ -952,17 +951,18 @@ function HowItWorks() {
               sentiment show up in your dashboard. Cancel any time from Shopify.
             </p>
             <div className="lhow-visual" style={{ display: 'grid', gap: 6 }}>
+              <div style={{ color: 'var(--link-3)' }}>example figures</div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>returns saved</span>
-                <span style={{ color: 'var(--laccent-ink)' }}>£4,820</span>
+                <span>saved returns</span>
+                <span style={{ color: 'var(--laccent-ink)' }}>12</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>repeat purchases</span>
-                <span style={{ color: 'var(--laccent-ink)' }}>£11,310</span>
+                <span style={{ color: 'var(--laccent-ink)' }}>31</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>support hours saved</span>
-                <span style={{ color: 'var(--laccent-ink)' }}>62h</span>
+                <span>resolved conversations</span>
+                <span style={{ color: 'var(--laccent-ink)' }}>148</span>
               </div>
               <div
                 style={{
@@ -972,8 +972,8 @@ function HowItWorks() {
                   borderTop: '1px solid var(--lline)',
                 }}
               >
-                <span>net ROI · 30d</span>
-                <span style={{ fontWeight: 600 }}>9.2×</span>
+                <span>average sentiment</span>
+                <span style={{ fontWeight: 600 }}>positive</span>
               </div>
             </div>
           </div>
@@ -988,7 +988,7 @@ function HowItWorks() {
 const CONSENT_POINTS = [
   {
     title: 'Only customers who opted in',
-    body: 'Recete messages customers who accepted marketing at your checkout — and checks again right before every scheduled message.',
+    body: 'Recete messages customers who agreed to WhatsApp messages, for example with the opt-in on your Thank you page, and checks again right before every scheduled message.',
   },
   {
     title: 'STOP works instantly',
@@ -1057,9 +1057,9 @@ const PLANS = [
     annual: 290,
     featured: false,
     features: [
-      '150 included chats / month',
-      '20 recipes',
-      '$0.18 per overage chat',
+      '150 AI answers to customer questions / month',
+      'Up to 20 products with usage guides',
+
       'Your own WhatsApp number',
       'Basic analytics',
     ],
@@ -1067,32 +1067,31 @@ const PLANS = [
   },
   {
     name: 'Growth',
-    desc: 'For growing merchants that need AI vision and stronger workflows.',
+    desc: 'For growing merchants with daily orders and customers who send photos.',
     monthly: 69,
     annual: 690,
     featured: true,
     features: [
-      '1,000 included chats / month',
-      '500 recipes',
-      '$0.12 per overage chat',
-      'Customer photo analysis',
-      'Your own WhatsApp number',
+      'Everything in Starter',
+      '1,000 AI answers to customer questions / month',
+      'Up to 500 products with usage guides',
+      'Understands photos customers send',
+      'Product link suggestions in conversations',
     ],
     cta: 'Install on Shopify',
   },
   {
     name: 'Pro',
-    desc: 'For higher-volume brands that want smart re-orders and deeper analytics.',
+    desc: 'For high-volume brands that want room to grow and hands-on help.',
     monthly: 169,
     annual: 1690,
     featured: false,
     features: [
-      '3,000 included chats / month',
-      'Unlimited recipes',
-      '$0.08 per overage chat',
-      'Smart Re-order',
-      'Advanced analytics',
-      'Your own WhatsApp number',
+      'Everything in Growth',
+      '3,000 AI answers to customer questions / month',
+      'Unlimited products with usage guides',
+      'Customer reply rate in Analytics',
+      'Priority setup and support',
     ],
     cta: 'Talk to sales',
   },
@@ -1208,6 +1207,9 @@ function Pricing() {
           At a $40 average order, preventing{' '}
           <strong style={{ color: 'var(--link)' }}>two returns</strong> a month covers the Growth
           plan. Billed through your Shopify invoice. Every plan includes our DPA and email support.
+          <br />
+          Messages after delivery don&apos;t count toward the monthly answers. When those are used
+          up, new questions go to your team, with no extra charges.
         </p>
       </div>
     </section>
@@ -1429,12 +1431,13 @@ const FAQS: Array<{ q: string; a: React.ReactNode }> = [
     q: 'Which customers will Recete message?',
     a: (
       <>
-        Only customers who accepted marketing at your checkout. Consent is checked again right
-        before every scheduled message, and customers can reply STOP at any time. Our{' '}
+        Only customers who agreed to WhatsApp messages. Email or SMS marketing consent does not
+        count, so add the WhatsApp opt-in block to your Thank you page. Consent is checked again
+        right before every scheduled message, and customers can reply STOP at any time. Our{' '}
         <Link href="/whatsapp-gdpr" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
           WhatsApp &amp; GDPR checklist
         </Link>{' '}
-        covers what to put in your checkout wording and privacy policy.
+        covers collecting consent and what to put in your privacy policy.
       </>
     ),
   },

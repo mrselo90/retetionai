@@ -344,7 +344,7 @@ export default function AnalyticsPage() {
       {analyticsState === 'has_data' ? (
         isPro ? (
           <SectionCard
-            title="Advanced interpretation"
+            title="Reply rate"
             subtitle="How many customers replied after Recete messaged them, to decide whether to adjust settings or products."
             badge={
               <StatusBadge status={data.metrics.responseRate >= 25 ? 'active' : 'pending'}>
@@ -356,7 +356,7 @@ export default function AnalyticsPage() {
           >
             <s-grid gridTemplateColumns="repeat(auto-fit, minmax(260px, 1fr))" gap="base">
               <CardSummaryRows
-                title="Trend coverage"
+                title="Conversations"
                 rows={[
                   { label: 'Total conversations', value: data.analytics.totalConversations },
                   {
@@ -370,17 +370,17 @@ export default function AnalyticsPage() {
           </SectionCard>
         ) : (
           <SectionCard
-            title="Unlock deeper insights with Pro"
-            subtitle="Expand from core monitoring to customer-level trend and predictive analytics."
+            title="Reply rate with Pro"
+            subtitle="See how many customers reply after Recete messages them."
           >
             <s-grid gridTemplateColumns="repeat(auto-fit, minmax(260px, 1fr))" gap="base">
               <ActionCard
                 title="What Pro adds"
-                description="Customer-level breakdowns, trend analysis, and predictive signals for retention decisions."
+                description="The share of messaged customers who replied, next to your resolution rate."
               />
               <ActionCard
                 title="Upgrade path"
-                description="Keep current workflows and add deeper interpretation layers when ready."
+                description="Your guides, settings and conversations stay as they are when you change plan."
                 action={{
                   content: 'Compare plans',
                   url: '/app/billing',

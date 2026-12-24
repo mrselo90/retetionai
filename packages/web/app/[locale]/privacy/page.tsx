@@ -9,7 +9,7 @@ export default function PrivacyPolicyPage() {
       <div className="max-w-4xl mx-auto">
         <div className="bg-white rounded-lg shadow-sm p-8">
           <h1 className="text-3xl font-bold text-zinc-900 mb-8">Privacy Policy</h1>
-          <p className="text-sm text-zinc-600 mb-8">Last updated: September 25, 2026</p>
+          <p className="text-sm text-zinc-600 mb-8">Last updated: December 25, 2026</p>
 
           <div className="prose prose-zinc max-w-none">
             <section className="mb-8">
@@ -125,8 +125,10 @@ export default function PrivacyPolicyPage() {
                 legal obligations. When you request deletion, we will:
               </p>
               <ul className="list-disc pl-6 text-zinc-700 mb-4">
-                <li>Schedule deletion with a 30-day grace period</li>
-                <li>Permanently delete data after the grace period</li>
+                <li>
+                  Permanently delete the data from our live database straight away. This cannot be
+                  undone, so export anything you need first
+                </li>
                 <li>
                   Retain only limited backup copies according to our documented retention schedules
                 </li>
@@ -171,13 +173,13 @@ export default function PrivacyPolicyPage() {
             <section className="mb-8">
               <h2 className="text-2xl font-semibold text-zinc-900 mb-4">8a. WhatsApp Messaging</h2>
               <p className="text-zinc-700 mb-4">
-                Recete sends scheduled WhatsApp messages only to customers whose merchant has
-                recorded marketing consent for them, and checks that consent again before each
-                message. Customers can stop messages at any time by replying STOP. Messages are sent
-                from the merchant&apos;s own WhatsApp number, which the merchant links to Recete as
-                a device (like WhatsApp Web); the keys for that link are stored in our London
-                database and deleted when the merchant unlinks the number or removes the app.
-                Merchants can find a checklist and a privacy-notice paragraph on our{' '}
+                Recete sends scheduled WhatsApp messages only to customers who agreed to WhatsApp
+                messages from the merchant, and checks that consent again before each message.
+                Customers can stop messages at any time by replying STOP. Messages are sent from the
+                merchant&apos;s own WhatsApp number, which the merchant links to Recete as a device
+                (like WhatsApp Web); the keys for that link are stored in our London database and
+                deleted when the merchant unlinks the number or removes the app. Merchants can find
+                a checklist and a privacy-notice paragraph on our{' '}
                 <Link href="/whatsapp-gdpr" className="text-blue-600 hover:underline">
                   WhatsApp &amp; GDPR page
                 </Link>

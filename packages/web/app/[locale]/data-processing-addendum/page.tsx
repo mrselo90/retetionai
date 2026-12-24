@@ -9,7 +9,7 @@ export default function DataProcessingAddendumPage() {
       <div className="max-w-4xl mx-auto">
         <div className="bg-white rounded-lg shadow-sm p-8">
           <h1 className="text-3xl font-bold text-zinc-900 mb-8">Data Processing Addendum</h1>
-          <p className="text-sm text-zinc-600 mb-8">Last updated: September 25, 2026</p>
+          <p className="text-sm text-zinc-600 mb-8">Last updated: December 25, 2026</p>
 
           <div className="prose prose-zinc max-w-none">
             <section className="mb-8">
@@ -76,8 +76,9 @@ export default function DataProcessingAddendumPage() {
                   required, before customers are messaged on WhatsApp.
                 </li>
                 <li>
-                  Recete starts scheduled messages only for customers whose Shopify record shows
-                  marketing consent, and re-checks consent immediately before each message is sent.
+                  Recete starts scheduled messages only for customers with recorded WhatsApp consent
+                  (email or SMS marketing consent does not count), and re-checks consent immediately
+                  before each message is sent.
                 </li>
                 <li>
                   When a customer opts out (for example by replying STOP), Recete records the

@@ -196,7 +196,7 @@
     "headline2": "a loyal customer.",
     "feature1": "AI that replies on WhatsApp — in your brand voice",
     "feature2": "Reduce returns before customers ask for them",
-    "feature3": "Reorder reminders that actually convert",
+    "feature3": "A usage guide on WhatsApp after every delivery",
     "backToSite": "Back to recete.co.uk",
     "title": "Welcome back",
     "description": "Sign in to your Recete account",
@@ -941,10 +941,8 @@
         "warning": "This action cannot be undone!",
         "list": {
           "all": "All data will be deleted",
-          "permanent": "Deleted immediately; this cannot be undone",
-          "cancel": "Can be cancelled within 30 days by support"
+          "permanent": "Deleted immediately; this cannot be undone"
         },
-        "softDelete": "Delete in 30 Days (Recommended)",
         "hardDelete": "Delete Immediately",
         "cancel": "Cancel",
         "deleting": "Deleting...",
@@ -1589,8 +1587,8 @@
   },
   "WhatsAppConsent": {
     "title": "WhatsApp and customer consent",
-    "body": "Recete only messages customers who accepted marketing at your checkout, and checks again before every scheduled message. Before you go live:",
-    "stepCheckout": "Make sure the marketing consent wording at checkout mentions WhatsApp.",
+    "body": "Recete only messages customers who agreed to WhatsApp messages, and checks again before every scheduled message. Email or SMS marketing consent does not count. Before you go live:",
+    "stepCheckout": "Add the WhatsApp opt-in block to your Thank you page in the Shopify checkout editor.",
     "stepPrivacy": "Add a WhatsApp paragraph to your store's privacy policy (copy ours below).",
     "stepOptOut": "Customers can reply STOP at any time; Recete then cancels everything scheduled for them.",
     "openChecklist": "WhatsApp & GDPR checklist",
@@ -1680,7 +1678,7 @@
       },
       {
         "title": "Ask customers for consent",
-        "body": "Recete only messages customers who agreed to it. Mention WhatsApp in your checkout wording, and add the WhatsApp opt-in block to your Thank you page in the checkout and accounts editor."
+        "body": "Recete only messages customers who agreed to WhatsApp messages. Email or SMS marketing consent does not count. Add the WhatsApp opt-in block to your Thank you page in the checkout and accounts editor."
       }
     ],
     "faqTitle": "Questions and answers",
@@ -1701,8 +1699,8 @@
             "a": "For Shopify orders marked as shipped, Recete assumes delivery after a few days and then sends the message."
           },
           {
-            "q": "What happens if an order is cancelled or returned?",
-            "a": "Messages still waiting to be sent for that order are cancelled."
+            "q": "What happens if an order is cancelled or refunded?",
+            "a": "If you cancel the order in Shopify, its waiting messages are cancelled. A refund or return on its own does not stop them yet."
           }
         ]
       },
@@ -1732,7 +1730,7 @@
           },
           {
             "q": "Which customers are messaged?",
-            "a": "Only customers who accepted marketing in Shopify, for example at checkout or with the opt-in on the Thank you page. Consent is checked again before every scheduled message."
+            "a": "Only customers who agreed to WhatsApp messages, for example with the opt-in on the Thank you page. Email or SMS marketing consent does not count. Consent is checked again before every scheduled message."
           },
           {
             "q": "How does a customer stop the messages?",
