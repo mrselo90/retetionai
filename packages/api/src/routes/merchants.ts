@@ -600,7 +600,7 @@ merchants.get('/me/stats', async (c) => {
     // Recent Conversations (last 5) - via users.merchant_id join
     const { data: recentConvData } = await serviceClient
       .from('conversations')
-      .select('id, user_id, updated_at, history, current_state, users!inner(merchant_id)')
+      .select('id, user_id, updated_at, history, conversation_status, users!inner(merchant_id)')
       .eq('users.merchant_id', merchantId)
       .order('updated_at', { ascending: false })
       .limit(5);
@@ -610,7 +610,9 @@ merchants.get('/me/stats', async (c) => {
       user_id: c.user_id,
       last_message_at: c.updated_at,
       message_count: Array.isArray(c.history) ? c.history.length : 0,
-      status: c.current_state || 'active',
+      // Who is answering ('ai' | 'human' | 'resolved'). This sent current_state,
+      // which holds the last message's intent ("question"), not a status.
+      status: c.conversation_status || 'ai',
     }));
 
     // Critical Alerts

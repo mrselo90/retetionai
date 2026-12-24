@@ -118,6 +118,12 @@ function statusTone(status: string): BadgeTone {
   return 'neutral';
 }
 
+function conversationTone(status: string): BadgeTone {
+  if (status === 'human') return 'warning';
+  if (status === 'resolved') return 'success';
+  return 'neutral';
+}
+
 function healthTone(score: number): BadgeTone {
   if (score >= 80) return 'success';
   if (score >= 50) return 'caution';
@@ -694,7 +700,9 @@ export default function DashboardPage() {
                       })}
                     </p>
                   </div>
-                  <Badge tone={statusTone(conv.status)}>{statusLabel('conversation', conv.status)}</Badge>
+                  <Badge tone={conversationTone(conv.status)}>
+                    {statusLabel('conversation', conv.status)}
+                  </Badge>
                 </Link>
               ))}
             </div>
