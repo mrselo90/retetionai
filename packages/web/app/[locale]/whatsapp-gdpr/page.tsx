@@ -33,7 +33,7 @@ export default function WhatsAppGdprPage() {
             What you, as a merchant, need to have in place before Recete messages your customers on
             WhatsApp — and what Recete does for you.
           </p>
-          <p className="text-sm text-zinc-600 mb-8">Last updated: September 25, 2026</p>
+          <p className="text-sm text-zinc-600 mb-8">Last updated: December 25, 2026</p>
 
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-8 text-sm text-amber-900">
             This page explains how the service works and what the law and WhatsApp&apos;s rules
@@ -56,10 +56,11 @@ export default function WhatsAppGdprPage() {
                   numbers that send automated messages.
                 </li>
                 <li>
-                  <strong>Ask for consent at checkout, and mention WhatsApp.</strong> Recete only
-                  messages customers whose Shopify record shows they accepted marketing. Make sure
-                  the wording they agree to says you may contact them on WhatsApp after their
-                  purchase.
+                  <strong>Collect WhatsApp consent.</strong> Recete only messages customers who
+                  agreed to WhatsApp messages. Email or SMS marketing consent does not count, and
+                  Shopify&apos;s checkout has no WhatsApp option. Add Recete&apos;s WhatsApp opt-in
+                  block to your Thank you page in the checkout editor, so customers can say yes
+                  right after they order.
                 </li>
                 <li>
                   <strong>Update your privacy notice.</strong> Tell customers you use WhatsApp for
@@ -113,11 +114,14 @@ export default function WhatsAppGdprPage() {
               <ul className="list-disc pl-6 text-zinc-700 mb-4">
                 <li>A welcome message with usage guidance once an order is delivered.</li>
                 <li>Check-ins a few days and about two weeks after delivery.</li>
-                <li>On plans that include it, a product suggestion or reorder reminder.</li>
+                <li>
+                  On Growth and Pro, product suggestions when a customer writes that they are happy,
+                  from two weeks after delivery.
+                </li>
                 <li>Replies whenever the customer writes to you.</li>
               </ul>
               <p className="text-zinc-700 mb-4">
-                The first three start only for customers with marketing consent in Shopify.
+                The welcome message and check-ins go only to customers with WhatsApp consent.
                 Customers without it receive nothing from Recete unless they message you first.
                 Consent is checked again right before each scheduled message is sent, so a later
                 opt-out always wins.

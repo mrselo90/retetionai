@@ -196,7 +196,7 @@
     "headline2": "sadık bir müşteriye dönüştürün.",
     "feature1": "WhatsApp üzerinde markanızın sesiyle yanıt veren yapay zekâ",
     "feature2": "Müşteriler sormadan önce iadeleri azaltın",
-    "feature3": "Gerçekten dönüşüm sağlayan yeniden sipariş hatırlatmaları",
+    "feature3": "Her teslimattan sonra WhatsApp'tan kullanım rehberi",
     "backToSite": "recete.co.uk’a dön",
     "title": "Yeniden hoş geldiniz",
     "description": "Recete hesabınıza giriş yapın",
@@ -941,10 +941,8 @@
         "warning": "Bu işlem geri alınamaz!",
         "list": {
           "all": "Tüm veriler silinecek",
-          "permanent": "Hemen silinir, geri alınamaz",
-          "cancel": "30 gün içinde destek ile iptal edilebilir"
+          "permanent": "Hemen silinir, geri alınamaz"
         },
-        "softDelete": "30 gün içinde sil (önerilir)",
         "hardDelete": "Hemen sil",
         "cancel": "İptal",
         "deleting": "Siliniyor...",
@@ -1589,8 +1587,8 @@
   },
   "WhatsAppConsent": {
     "title": "WhatsApp ve müşteri onayı",
-    "body": "Recete yalnızca ödeme sayfanızda pazarlama iznini onaylayan müşterilere mesaj gönderir ve her planlanmış mesajdan önce bunu yeniden kontrol eder. Yayına almadan önce:",
-    "stepCheckout": "Ödeme sayfasındaki pazarlama onayı metninin WhatsApp’ı kapsadığından emin olun.",
+    "body": "Recete yalnızca WhatsApp mesajlarına izin veren müşterilere yazar ve planlanan her mesajdan önce izni yeniden kontrol eder. E-posta veya SMS pazarlama izni yeterli değildir. Yayına almadan önce:",
+    "stepCheckout": "Shopify ödeme düzenleyicisinden teşekkür sayfanıza WhatsApp izin bloğunu ekleyin.",
     "stepPrivacy": "Mağazanızın gizlilik politikasına WhatsApp paragrafı ekleyin (bizimkini aşağıdan kopyalayabilirsiniz).",
     "stepOptOut": "Müşteriler istedikleri an STOP yazabilir; Recete onlar için planlanan her şeyi iptal eder.",
     "openChecklist": "WhatsApp ve GDPR kontrol listesi",
@@ -1680,7 +1678,7 @@
       },
       {
         "title": "Müşterilerden izin alın",
-        "body": "Recete yalnızca izin veren müşterilere yazar. Ödeme sayfanızdaki izin metninde WhatsApp'tan söz edin ve ödeme düzenleyicisinden teşekkür sayfanıza WhatsApp izin bloğunu ekleyin."
+        "body": "Recete yalnızca WhatsApp mesajlarına izin veren müşterilere yazar. E-posta veya SMS pazarlama izni yeterli değildir. Ödeme düzenleyicisinden teşekkür sayfanıza WhatsApp izin bloğunu ekleyin."
       }
     ],
     "faqTitle": "Sorular ve yanıtlar",
@@ -1701,8 +1699,8 @@
             "a": "Kargoya verildi olarak işaretlenen Shopify siparişlerinde Recete birkaç gün bekler, teslim edildiğini varsayar ve mesajı gönderir."
           },
           {
-            "q": "Sipariş iptal veya iade edilirse ne olur?",
-            "a": "O sipariş için bekleyen mesajlar iptal edilir."
+            "q": "Sipariş iptal edilir veya parası iade edilirse ne olur?",
+            "a": "Siparişi Shopify'da iptal ederseniz bekleyen mesajları da iptal edilir. Tek başına para iadesi veya ürün iadesi mesajları şimdilik durdurmaz."
           }
         ]
       },
@@ -1732,7 +1730,7 @@
           },
           {
             "q": "Hangi müşterilere yazılır?",
-            "a": "Yalnızca Shopify'da pazarlama izni veren müşterilere; örneğin ödeme sırasında veya teşekkür sayfasındaki izin kutusuyla. İzin, planlanan her mesajdan önce yeniden kontrol edilir."
+            "a": "Yalnızca WhatsApp mesajlarına izin veren müşterilere; örneğin teşekkür sayfasındaki izin bloğuyla. E-posta veya SMS pazarlama izni yeterli değildir. İzin, planlanan her mesajdan önce yeniden kontrol edilir."
           },
           {
             "q": "Müşteri mesajları nasıl durdurur?",
