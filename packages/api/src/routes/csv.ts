@@ -5,10 +5,10 @@
 
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { parseCSV } from '../lib/csvParser.js';
-import { generateIdempotencyKey } from '../lib/events.js';
-import { processNormalizedEvent } from '../lib/orderProcessor.js';
+import { eventIdempotencyKey } from '../lib/events.js';
+import { claimExternalEvent, processNormalizedEvent, releaseExternalEventClaim } from '../lib/orderProcessor.js';
 
 const csv = new Hono();
 
@@ -78,15 +78,10 @@ csv.post('/:integrationId/import/csv', authMiddleware, async (c) => {
   };
 
   for (const event of parseResult.events) {
-    const idempotencyKey = generateIdempotencyKey(
-      event.source,
-      event.event_type,
-      event.external_order_id,
-      event.occurred_at
-    );
+    const idempotencyKey = eventIdempotencyKey(event);
 
     // Insert into external_events
-    const { error: insertError } = await serviceClient
+    const { data: inserted, error: insertError } = await serviceClient
       .from('external_events')
       .insert({
         merchant_id: event.merchant_id,
@@ -95,29 +90,60 @@ csv.post('/:integrationId/import/csv', authMiddleware, async (c) => {
         event_type: event.event_type,
         payload: event as any,
         idempotency_key: idempotencyKey,
-      });
+      })
+      .select('id')
+      .single();
 
+    let eventId = inserted?.id as string | undefined;
     if (insertError) {
-      if (insertError.code === '23505') {
-        // Duplicate (idempotency key conflict)
-        insertResults.duplicates++;
-      } else {
+      if (insertError.code !== '23505') {
         insertResults.failed++;
-        console.error('Failed to insert event:', insertError);
+        logger.error({ insertError, merchantId }, 'Failed to insert CSV event');
+        continue;
       }
-      continue;
+      // Imported before. If that attempt never got applied, this one is the
+      // chance to finish it; otherwise it is a duplicate.
+      const { data: earlier, error: earlierError } = await serviceClient
+        .from('external_events')
+        .select('id, processed_at')
+        .eq('merchant_id', merchantId)
+        .eq('idempotency_key', idempotencyKey)
+        .maybeSingle();
+      if (earlierError) {
+        insertResults.failed++;
+        logger.error({ earlierError, merchantId }, 'Failed to read the earlier CSV event');
+        continue;
+      }
+      if (!earlier || earlier.processed_at) {
+        insertResults.duplicates++;
+        continue;
+      }
+      eventId = earlier.id as string;
+    } else {
+      insertResults.inserted++;
     }
 
-    insertResults.inserted++;
-
-    // Process event immediately (upsert order/user)
+    // Process event immediately (upsert order/user). One that fails stays
+    // unprocessed, and the maintenance sweep tries it again.
+    let claimed = false;
     try {
+      claimed = await claimExternalEvent(serviceClient, eventId!, merchantId);
+      if (!claimed) {
+        insertResults.duplicates++;
+        continue;
+      }
       await processNormalizedEvent(event);
       insertResults.processed++;
+      const { error: markError } = await serviceClient
+        .from('external_events')
+        .update({ processed_at: new Date().toISOString() })
+        .eq('id', eventId!)
+        .eq('merchant_id', merchantId);
+      if (markError) logger.warn({ markError, eventId }, 'Failed to mark CSV event processed');
     } catch (processError) {
       insertResults.processingErrors++;
-      console.error('Error processing event:', processError);
-      // Continue - event is stored, can be retried
+      logger.error({ processError, eventId, merchantId }, 'Error processing CSV event');
+      if (claimed) await releaseExternalEventClaim(serviceClient, eventId!, merchantId);
     }
   }
 

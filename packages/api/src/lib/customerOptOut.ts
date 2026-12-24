@@ -53,12 +53,13 @@ export function isOptOutKeyword(text: string | null | undefined): boolean {
 
 /**
  * Mark the customer opted out and cancel every message still waiting to be
- * sent to them. Safe to call more than once.
+ * sent to them. Safe to call more than once. Throws when the opt-out could not
+ * be stored: the caller must retry, not go on as if the customer had been heard.
  */
 export async function recordCustomerOptOut(
   client: ServiceClient,
   input: { merchantId: string; userId: string; source: 'keyword' | 'ai_intent' }
-): Promise<{ ok: boolean }> {
+): Promise<void> {
   const { error: consentError } = await client
     .from('users')
     .update({
@@ -71,7 +72,7 @@ export async function recordCustomerOptOut(
 
   if (consentError) {
     logger.error({ consentError, ...input }, '[opt-out] Could not record customer opt-out');
-    return { ok: false };
+    throw new Error(`Could not record customer opt-out: ${consentError.message}`);
   }
 
   const { error: tasksError } = await client
@@ -90,5 +91,4 @@ export async function recordCustomerOptOut(
   // SUBSCRIBED back (needs write_customers; skipped with a warning without it).
   void pushWhatsAppOptOutToShopify({ merchantId: input.merchantId, userId: input.userId });
   logger.info(input, '[opt-out] Customer opted out of WhatsApp messages');
-  return { ok: true };
 }

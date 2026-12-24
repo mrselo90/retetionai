@@ -210,7 +210,7 @@ async function handleOwnMessage(ev: WorkerEvent): Promise<{ status: number; resu
 
   // Only an existing thread: a message to someone who never had one should not
   // manufacture a conversation.
-  const { data: conversation } = await serviceClient
+  const { data: conversation, error: conversationError } = await serviceClient
     .from('conversations')
     .select('id, conversation_status, history')
     .eq('merchant_id', ev.merchantId)
@@ -218,6 +218,11 @@ async function handleOwnMessage(ev: WorkerEvent): Promise<{ status: number; resu
     .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A 5xx makes the worker try again; "no conversation" would drop the reply.
+  if (conversationError) {
+    logger.error({ conversationError, merchantId: ev.merchantId }, 'wa-worker: conversation lookup failed');
+    return { status: 500, result: 'lookup_failed' };
+  }
   if (!conversation) return { status: 200, result: 'ignored_no_conversation' };
 
   // Scheduled messages are mirrored into history as the assistant without an
@@ -228,9 +233,10 @@ async function handleOwnMessage(ev: WorkerEvent): Promise<{ status: number; resu
     return { status: 200, result: 'already_in_history' };
   }
 
-  await addMessageToConversation(conversation.id as string, 'merchant', body);
+  // The hand-over first: a retry stops at the history check above once the
+  // message is stored, and would never get here again.
   if (conversation.conversation_status !== 'human') {
-    await serviceClient
+    const { error: takeoverError } = await serviceClient
       .from('conversations')
       .update({
         conversation_status: 'human',
@@ -238,7 +244,12 @@ async function handleOwnMessage(ev: WorkerEvent): Promise<{ status: number; resu
         escalation_reason: 'merchant_reply_phone',
       })
       .eq('id', conversation.id);
+    if (takeoverError) {
+      logger.error({ takeoverError, merchantId: ev.merchantId }, 'wa-worker: hand-over failed');
+      return { status: 500, result: 'store_failed' };
+    }
   }
+  await addMessageToConversation(conversation.id as string, 'merchant', body);
   return { status: 200, result: 'recorded' };
 }
 

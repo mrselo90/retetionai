@@ -97,6 +97,21 @@ describe('processNormalizedEvent - Consent Gate', () => {
     );
   });
 
+  it.each([
+    ['today', 0, 1],
+    ['months ago', 90, 0],
+  ])('an imported order delivered %s gets its guide only while it is timely', async (_label, daysAgo, welcomes) => {
+    mockSupabase.single
+      .mockResolvedValueOnce({ data: { id: 'user_123' }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'order_123' }, error: null })
+      .mockResolvedValueOnce({ data: { consent_status: 'opt_in' }, error: null });
+    const delivered_at = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+
+    await processNormalizedEvent({ ...baseEvent, source: 'manual', order: { status: 'delivered', delivered_at } } as any);
+
+    expect(scheduleUserMessage).toHaveBeenCalledTimes(welcomes);
+  });
+
   it('should NOT schedule messages if user consent is opt_out', async () => {
     // Mock user lookup (found with opt_out)
     mockSupabase.single

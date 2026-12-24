@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 )
@@ -64,6 +68,19 @@ func lockFor(merchantID string) *sync.Mutex {
 	return v.(*sync.Mutex)
 }
 
+// stableMessageID turns the caller's key for one message into a WhatsApp message
+// id, shaped like the ones whatsmeow makes. WhatsApp can accept a message and
+// the acknowledgement still get lost; the caller then tries again, and with a
+// fresh id the customer would get the same text twice. Empty key: empty id,
+// and whatsmeow picks a random one.
+func stableMessageID(merchantID, key string) types.MessageID {
+	if key == "" {
+		return ""
+	}
+	hash := sha256.Sum256([]byte(merchantID + ":" + key))
+	return whatsmeow.WebMessageIDPrefix + strings.ToUpper(hex.EncodeToString(hash[:9]))
+}
+
 // sendHumanized goes online, types for a while, sends, and goes back offline —
 // the shape of a person picking up their phone rather than a server.
 //
@@ -71,7 +88,7 @@ func lockFor(merchantID string) *sync.Mutex {
 // customer left without an answer; a presence hint that fails to send is
 // nothing. They must never be allowed to trade places, so presence errors are
 // logged and ignored.
-func (s *session) sendHumanized(ctx context.Context, jid types.JID, body string) (string, error) {
+func (s *session) sendHumanized(ctx context.Context, jid types.JID, body string, extra whatsmeow.SendRequestExtra) (string, error) {
 	mu := lockFor(s.merchantID)
 	mu.Lock()
 	defer mu.Unlock()
@@ -102,7 +119,7 @@ func (s *session) sendHumanized(ctx context.Context, jid types.JID, body string)
 		slog.Debug("paused failed", "tenant", s.merchantID, "err", err)
 	}
 
-	resp, err := s.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: &body})
+	resp, err := s.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: &body}, extra)
 	if err != nil {
 		return "", err
 	}

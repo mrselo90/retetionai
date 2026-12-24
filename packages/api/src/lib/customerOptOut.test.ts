@@ -66,13 +66,12 @@ describe('recordCustomerOptOut', () => {
   it('sets consent to opt_out for that merchant and cancels pending tasks', async () => {
     const { client, calls } = makeClient({});
 
-    const result = await recordCustomerOptOut(client, {
+    await recordCustomerOptOut(client, {
       merchantId: 'm1',
       userId: 'u1',
       source: 'keyword',
     });
 
-    expect(result.ok).toBe(true);
     expect(calls[0]).toMatchObject({
       table: 'users',
       update: { consent_status: 'opt_out' },
@@ -91,28 +90,21 @@ describe('recordCustomerOptOut', () => {
     });
   });
 
-  it('reports failure and leaves tasks alone when consent cannot be written', async () => {
+  it('throws and leaves tasks alone when consent cannot be written', async () => {
     const { client, calls } = makeClient({ users: { error: { message: 'boom' } } });
 
-    const result = await recordCustomerOptOut(client, {
-      merchantId: 'm1',
-      userId: 'u1',
-      source: 'ai_intent',
-    });
-
-    expect(result.ok).toBe(false);
+    // Throws, so the inbound message is retried and the STOP is not lost.
+    await expect(
+      recordCustomerOptOut(client, { merchantId: 'm1', userId: 'u1', source: 'ai_intent' })
+    ).rejects.toThrow('boom');
     expect(calls).toHaveLength(1);
   });
 
   it('still succeeds when only task cancellation fails', async () => {
     const { client } = makeClient({ tasks: { error: { message: 'boom' } } });
 
-    const result = await recordCustomerOptOut(client, {
-      merchantId: 'm1',
-      userId: 'u1',
-      source: 'keyword',
-    });
-
-    expect(result.ok).toBe(true);
+    await expect(
+      recordCustomerOptOut(client, { merchantId: 'm1', userId: 'u1', source: 'keyword' })
+    ).resolves.toBeUndefined();
   });
 });

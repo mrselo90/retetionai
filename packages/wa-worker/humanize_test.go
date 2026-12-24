@@ -23,6 +23,23 @@ func TestTypingBase(t *testing.T) {
 	}
 }
 
+func TestStableMessageID(t *testing.T) {
+	const merchant = "0b0e7c1e-0000-4000-8000-000000000001"
+	id := stableMessageID(merchant, "welcome-1:1000")
+	if len(id) != 22 || id[:4] != "3EB0" {
+		t.Errorf("unexpected shape: %q", id)
+	}
+	if id != stableMessageID(merchant, "welcome-1:1000") {
+		t.Error("a retry must repeat the same id")
+	}
+	if id == stableMessageID(merchant, "welcome-1:2000") || id == stableMessageID("other", "welcome-1:1000") {
+		t.Error("another message or store must get another id")
+	}
+	if stableMessageID(merchant, "") != "" {
+		t.Error("no key: whatsmeow must pick the id")
+	}
+}
+
 func TestTypingDurationStaysInBounds(t *testing.T) {
 	// Jitter must never push the wait below a second (two messages in the same
 	// second is the thing being avoided) nor past the ceiling by much.

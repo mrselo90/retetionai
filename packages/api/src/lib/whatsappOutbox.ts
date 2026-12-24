@@ -146,6 +146,7 @@ export async function sendTrackedWhatsAppMessage(
           return {
             success: false,
             error: 'Failed to resolve outbox row after duplicate key',
+            retryable: true,
           };
         }
         outboxId = existing.id;
@@ -154,6 +155,8 @@ export async function sendTrackedWhatsAppMessage(
         return {
           success: false,
           error: `Failed to create outbox row: ${insertError.message}`,
+          // Nothing was sent, and the database answers again in a moment.
+          retryable: true,
         };
       }
     } else {
@@ -175,6 +178,7 @@ export async function sendTrackedWhatsAppMessage(
       text: input.text,
       preview_url: Boolean(input.previewUrl),
       typedByPerson: input.typedByPerson,
+      dedupeKey: outboxId,
     },
     input.credentials
   );

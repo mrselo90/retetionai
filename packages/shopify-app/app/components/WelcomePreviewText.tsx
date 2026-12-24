@@ -48,7 +48,7 @@ export function WelcomePreviewText({
             {block.split('\n').map((line, lineIndex) => (
               <span key={lineIndex}>
                 {lineIndex > 0 ? <br /> : null}
-                {line.replace(/\*\*(.+?)\*\*/g, '$1')}
+                {line.replace(/\*{1,2}([^*]+)\*{1,2}/g, '$1')}
               </span>
             ))}
           </s-paragraph>

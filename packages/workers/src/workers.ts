@@ -8,6 +8,7 @@ import {
   getRedisClient,
   getShopifyAccessToken,
   isFinalAttempt,
+  getOrCreateConversationThread,
   getSupabaseServiceClient,
   pickMessageLanguage,
   orderMessageSkipReason,
@@ -174,40 +175,6 @@ type ConversationHistoryMessage = {
   timestamp: string;
 };
 
-async function getOrCreateConversationForWorker(
-  serviceClient: ReturnType<typeof getSupabaseServiceClient>,
-  userId: string,
-  orderId?: string
-): Promise<string> {
-  let query = serviceClient.from('conversations').select('id').eq('user_id', userId);
-
-  if (orderId) {
-    query = query.eq('order_id', orderId);
-  } else {
-    query = query.is('order_id', null);
-  }
-
-  const { data: existing } = await query.single();
-  if (existing?.id) return existing.id;
-
-  const { data: created, error } = await serviceClient
-    .from('conversations')
-    .insert({
-      user_id: userId,
-      order_id: orderId ?? null,
-      history: [],
-      current_state: null,
-    })
-    .select('id')
-    .single();
-
-  if (error || !created?.id) {
-    throw new Error(`Failed to create conversation: ${error?.message || 'unknown error'}`);
-  }
-
-  return created.id;
-}
-
 async function appendAssistantMessageToConversation(
   serviceClient: ReturnType<typeof getSupabaseServiceClient>,
   conversationId: string,
@@ -358,18 +325,26 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
     try {
       const serviceClient = getSupabaseServiceClient();
 
-      const { data: merchant } = await serviceClient
+      const { data: merchant, error: merchantError } = await serviceClient
         .from('merchants')
         .select('subscription_status')
         .eq('id', merchantId)
         .maybeSingle();
 
-      const { data: integration } = await serviceClient
+      const { data: integration, error: integrationError } = await serviceClient
         .from('integrations')
         .select('status')
         .eq('merchant_id', merchantId)
         .eq('provider', 'shopify')
         .maybeSingle();
+
+      // A failed read is not "inactive": skipping settles the task for good,
+      // and the customer never gets the message. Throwing retries it.
+      if (merchantError || integrationError) {
+        throw new Error(
+          `Could not check the store before sending: ${(merchantError || integrationError)!.message}`
+        );
+      }
 
       if (!integration || integration.status !== 'active') {
         logger.warn(
@@ -661,6 +636,8 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
           to,
           text: message,
           preview_url: false,
+          // The same for every retry of this job, new for a job added later.
+          dedupeKey: `${job.id}:${job.timestamp}`,
         },
         credentials
       );
@@ -725,11 +702,11 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
       // Best-effort: mirror outbound automated messages into conversations so they appear in the dashboard
       try {
         if (message && message.trim()) {
-          const conversationId = await getOrCreateConversationForWorker(
-            serviceClient,
+          const conversationId = await getOrCreateConversationThread(serviceClient, {
             userId,
-            orderId
-          );
+            orderId,
+            merchantId,
+          });
           await appendAssistantMessageToConversation(serviceClient, conversationId, message);
         }
       } catch (conversationLogError) {

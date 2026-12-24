@@ -1,6 +1,6 @@
 
 import { describe, it, expect } from 'vitest';
-import { normalizePhone, normalizeShopifyEvent } from './events.js';
+import { eventIdempotencyKey, generateIdempotencyKey, normalizePhone, normalizeShopifyEvent } from './events.js';
 
 describe('normalizeShopifyEvent', () => {
   const merchantId = 'test_merchant_id';
@@ -104,5 +104,20 @@ describe('phone numbers written without a country code', () => {
       'orders/create'
     );
     expect(event?.customer?.phone).toBe('+61491570156');
+  });
+});
+
+describe('eventIdempotencyKey', () => {
+  const event = { merchant_id: 'm1', source: 'manual', event_type: 'order_delivered', external_order_id: '1001', occurred_at: '2026-12-20' };
+
+  it('keeps two stores importing the same order number apart', () => {
+    expect(eventIdempotencyKey(event)).toBe(eventIdempotencyKey({ ...event }));
+    expect(eventIdempotencyKey(event)).not.toBe(eventIdempotencyKey({ ...event, merchant_id: 'm2' }));
+  });
+
+  it('leaves the keys of stored Shopify events as they were', () => {
+    expect(eventIdempotencyKey({ ...event, source: 'shopify' })).toBe(
+      generateIdempotencyKey('shopify', 'order_delivered', '1001', '2026-12-20')
+    );
   });
 });

@@ -19,6 +19,7 @@ import { getEffectiveWhatsAppCredentials, type WhatsAppWebhookMessage } from './
 import { sendTrackedWhatsAppMessage } from './whatsappOutbox.js';
 import { isOptOutKeyword, recordCustomerOptOut } from './customerOptOut.js';
 import { isSubscriptionPaid } from './billing.js';
+import { getHumanThreads, humanHandling, merchantTookOver } from './humanTakeover.js';
 import {
   findPendingTemplateEvent,
   handleDeliveryTemplateReply,
@@ -65,6 +66,38 @@ async function setInboundStatus(
   if (status === 'processing' && payload.processing_started_at === undefined)
     payload.processing_started_at = nowIso;
   await serviceClient.from('whatsapp_inbound_events').update(payload).eq('id', inboundEventId);
+}
+
+/**
+ * Mark the event failed. processed_at says whether that is final: the
+ * maintenance sweep (packages/workers sweepers.ts) queues failed events again
+ * for a day while it is empty, so a line that stays down longer than the
+ * queue's own retries no longer loses the customer's message.
+ */
+async function failInbound(inboundEventId: string, lastError: string, retry: boolean) {
+  await setInboundStatus(inboundEventId, 'failed', {
+    last_error: lastError,
+    processed_at: retry ? null : new Date().toISOString(),
+  });
+}
+
+async function failMissingCredentials(inboundEventId: string): Promise<InboundProcessResult> {
+  // The line is down or reconnecting: try again later.
+  await failInbound(inboundEventId, 'WhatsApp credentials not configured', true);
+  return { result: 'failed_missing_credentials', retry: true };
+}
+
+/** The thread waits for the store's team; the assistant stays out of it. */
+async function handToTeam(conversationId: string) {
+  const { error } = await getSupabaseServiceClient()
+    .from('conversations')
+    .update({
+      escalation_status: 'pending',
+      escalation_requested_at: new Date().toISOString(),
+      conversation_status: 'human',
+    })
+    .eq('id', conversationId);
+  if (error) logger.error({ error, conversationId }, 'Failed to hand the conversation to the team');
 }
 
 // Fixed replies, in the language of the customer's message. They used to look
@@ -178,7 +211,8 @@ async function replayRecordedReply(
     .select('id, message_kind, status, message_text, conversation_id, user_id, to_phone, preview_url')
     .eq('merchant_id', inbound.merchant_id)
     .eq('inbound_event_id', inbound.id);
-  if (error || !data || data.length === 0) return null;
+  if (error) throw new Error(`Failed to read the recorded reply: ${error.message}`);
+  if (!data || data.length === 0) return null;
 
   const rows = data as RecordedReply[];
   if (rows.some((r) => r.status === 'sent' && r.message_kind !== 'ai_upsell')) {
@@ -194,13 +228,20 @@ async function replayRecordedReply(
   );
   if (!pending) return null;
 
-  const credentials = await getEffectiveWhatsAppCredentials(inbound.merchant_id);
-  if (!credentials) {
-    await setInboundStatus(inbound.id, 'failed', {
-      last_error: 'WhatsApp credentials not configured',
+  // The merchant may have answered since: the late reply would talk over them.
+  if (pending.conversation_id && pending.user_id) {
+    const threads = await getHumanThreads(serviceClient, {
+      merchantId: inbound.merchant_id,
+      userId: pending.user_id,
     });
-    return { result: 'failed_missing_credentials', retry: true };
+    if (merchantTookOver(threads, pending.conversation_id)) {
+      await setInboundStatus(inbound.id, 'processed', { last_error: null });
+      return { result: 'processed_merchant_took_over' };
+    }
   }
+
+  const credentials = await getEffectiveWhatsAppCredentials(inbound.merchant_id);
+  if (!credentials) return failMissingCredentials(inbound.id);
 
   const resend = await sendTrackedWhatsAppMessage({
     merchantId: inbound.merchant_id,
@@ -214,23 +255,15 @@ async function replayRecordedReply(
     credentials,
   });
   if (!resend.success) {
-    await setInboundStatus(inbound.id, 'failed', {
-      last_error: resend.error || 'Failed to resend the recorded reply',
-    });
-    return { result: 'failed_replay_send', retry: resend.retryable !== false };
+    const retry = resend.retryable !== false;
+    await failInbound(inbound.id, resend.error || 'Failed to resend the recorded reply', retry);
+    return { result: 'failed_replay_send', retry };
   }
 
   if (pending.conversation_id) {
     await addMessageToConversation(pending.conversation_id, 'assistant', pending.message_text);
     if (pending.message_kind === 'ai_fallback') {
-      await serviceClient
-        .from('conversations')
-        .update({
-          escalation_status: 'pending',
-          escalation_requested_at: new Date().toISOString(),
-          conversation_status: 'human',
-        })
-        .eq('id', pending.conversation_id);
+      await handToTeam(pending.conversation_id);
     }
   }
   await setInboundStatus(inbound.id, 'processed', {
@@ -273,11 +306,7 @@ export async function processWhatsAppInboundEvent(
   }
 
   const isReplay = (inbound.attempts || 0) > 0;
-  if (isReplay) {
-    const replayed = await replayRecordedReply(inbound);
-    if (replayed) return replayed;
-  }
-
+  // Counted before a replay too: the sweep gives up on the attempt count.
   await setInboundStatus(inbound.id, 'processing', {
     attempts: (inbound.attempts || 0) + 1,
     processing_started_at: new Date().toISOString(),
@@ -286,6 +315,11 @@ export async function processWhatsAppInboundEvent(
   });
 
   try {
+    if (isReplay) {
+      const replayed = await replayRecordedReply(inbound);
+      if (replayed) return replayed;
+    }
+
     const messageText = (inbound.message_text || '').trim();
     const merchantId = inbound.merchant_id;
     const phone = inbound.from_phone;
@@ -300,26 +334,6 @@ export async function processWhatsAppInboundEvent(
       return { result: 'ignored_non_text_or_empty' };
     }
 
-    const credentials = await getEffectiveWhatsAppCredentials(merchantId);
-    if (!credentials) {
-      // The line is down or reconnecting: try again later.
-      await setInboundStatus(inbound.id, 'failed', {
-        last_error: 'WhatsApp credentials not configured',
-      });
-      return { result: 'failed_missing_credentials', retry: true };
-    }
-
-    if (isImageMessage) {
-      const aiVisionEnabled = await canMerchantUseAiVision(merchantId);
-      if (!aiVisionEnabled) {
-        await setInboundStatus(inbound.id, 'ignored', {
-          last_error: 'Image received on a plan or shop setting without AI vision access',
-          processed_at: new Date().toISOString(),
-        });
-        return { result: 'ignored_image_plan_blocked' };
-      }
-    }
-
     const user = await findUserByPhone(phone, merchantId);
     // A linked-device number is the owner's own WhatsApp, so an unknown sender
     // is usually a friend or supplier, not a customer: never auto-reply there.
@@ -332,6 +346,8 @@ export async function processWhatsAppInboundEvent(
       return { result: 'ignored_unknown_sender_linked_device' };
     }
     if (!user) {
+      const credentials = await getEffectiveWhatsAppCredentials(merchantId);
+      if (!credentials) return failMissingCredentials(inbound.id);
       const defaultText = buildUnknownUserMessage(userMessageForConversation);
       const sendResult = await sendTrackedWhatsAppMessage({
         merchantId,
@@ -351,13 +367,12 @@ export async function processWhatsAppInboundEvent(
         return { result: 'processed_unknown_user_default_sent' };
       }
 
-      await setInboundStatus(inbound.id, 'failed', {
-        last_error: sendResult.error || 'Failed to send default unknown-user reply',
-      });
-      return { result: 'failed_unknown_user_default_send', retry: sendResult.retryable === true };
+      const retry = sendResult.retryable === true;
+      await failInbound(inbound.id, sendResult.error || 'Failed to send default unknown-user reply', retry);
+      return { result: 'failed_unknown_user_default_send', retry };
     }
 
-    const { data: latestOrder } = await serviceClient
+    const { data: latestOrder, error: latestOrderError } = await serviceClient
       .from('orders')
       .select('id')
       .eq('user_id', user.userId)
@@ -365,6 +380,9 @@ export async function processWhatsAppInboundEvent(
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+
+    // Read as "no order", the message would open a second thread.
+    if (latestOrderError) throw new Error(`Failed to read the latest order: ${latestOrderError.message}`);
 
     const orderId = latestOrder?.id as string | undefined;
     const conversationId = await getOrCreateConversation(user.userId, orderId, merchantId);
@@ -380,6 +398,7 @@ export async function processWhatsAppInboundEvent(
     // A STOP takes effect here, before any branch: it used to be saved only
     // after the AI had replied, so in human mode, or when the AI or the send
     // failed, the customer stayed subscribed and the check-ins still went out.
+    // The message and the STOP are stored whether or not the line is up now.
     const keywordOptOut = !isImageMessage && isOptOutKeyword(messageText);
     if (keywordOptOut) {
       await recordCustomerOptOut(serviceClient, { merchantId, userId: user.userId, source: 'keyword' });
@@ -394,6 +413,17 @@ export async function processWhatsAppInboundEvent(
       });
       return { result: 'ignored_no_plan' };
     }
+
+    if (isImageMessage && !(await canMerchantUseAiVision(merchantId))) {
+      await setInboundStatus(inbound.id, 'ignored', {
+        last_error: 'Image received on a plan or shop setting without AI vision access',
+        processed_at: new Date().toISOString(),
+      });
+      return { result: 'ignored_image_plan_blocked' };
+    }
+
+    const credentials = await getEffectiveWhatsAppCredentials(merchantId);
+    if (!credentials) return failMissingCredentials(inbound.id);
 
     // Intercept: check if this is a reply to a delivery template quick-reply
     if (!isImageMessage && messageText) {
@@ -418,13 +448,13 @@ export async function processWhatsAppInboundEvent(
       }
     }
 
-    const { data: convData } = await serviceClient
-      .from('conversations')
-      .select('conversation_status')
-      .eq('id', conversationId)
-      .single();
-
-    if (convData?.conversation_status === 'human') {
+    const handling = humanHandling(
+      await getHumanThreads(serviceClient, { merchantId, userId: user.userId }),
+      conversationId
+    );
+    if (handling) {
+      // This message is in a thread of its own: show the team it waits there.
+      if (handling === 'other_thread') await handToTeam(conversationId);
       await setInboundStatus(inbound.id, 'processed', {
         last_error: null,
         processed_at: new Date().toISOString(),
@@ -453,20 +483,22 @@ export async function processWhatsAppInboundEvent(
       if (handoffSend.success) {
         await addMessageToConversation(conversationId, 'assistant', handoffText);
       }
-      await serviceClient
-        .from('conversations')
-        .update({
-          escalation_status: 'pending',
-          escalation_requested_at: new Date().toISOString(),
-          conversation_status: 'human',
-        })
-        .eq('id', conversationId);
+      await handToTeam(conversationId);
       await setInboundStatus(inbound.id, 'processed', {
         last_error: null,
         processed_at: new Date().toISOString(),
       });
       return { result: 'processed_chat_limit_handoff' };
     }
+
+    // An answer takes seconds to write. Asked again right before each send: the
+    // merchant may have replied to the customer in the meantime.
+    const merchantSteppedIn = async (): Promise<InboundProcessResult | null> => {
+      const threads = await getHumanThreads(serviceClient, { merchantId, userId: user.userId });
+      if (!merchantTookOver(threads, conversationId)) return null;
+      await setInboundStatus(inbound.id, 'processed', { last_error: null });
+      return { result: 'processed_merchant_took_over' };
+    };
 
     if (isImageMessage) {
       let merchantName: string | null = null;
@@ -500,6 +532,8 @@ export async function processWhatsAppInboundEvent(
           { visionError, conversationId, merchantId, inboundEventId: inbound.id },
           'AI vision generation failed'
         );
+        const steppedIn = await merchantSteppedIn();
+        if (steppedIn) return steppedIn;
         const fallbackText = await firstContactText(buildAiFallbackMessage(userMessageForConversation));
         const fallbackSend = await sendTrackedWhatsAppMessage({
           merchantId,
@@ -515,6 +549,8 @@ export async function processWhatsAppInboundEvent(
 
         if (fallbackSend.success) {
           await addMessageToConversation(conversationId, 'assistant', fallbackText);
+          // Like a failed text answer: nobody has looked at the photo yet.
+          await handToTeam(conversationId);
           await setInboundStatus(inbound.id, 'processed', {
             last_error: null,
             processed_at: new Date().toISOString(),
@@ -522,13 +558,17 @@ export async function processWhatsAppInboundEvent(
           return { result: 'processed_image_fallback_sent' };
         }
 
-        await setInboundStatus(inbound.id, 'failed', {
-          last_error:
-            fallbackSend.error || 'Vision analysis failed and fallback message send failed',
-        });
-        return { result: 'failed_image_ai_and_fallback', retry: fallbackSend.retryable === true };
+        const retry = fallbackSend.retryable === true;
+        await failInbound(
+          inbound.id,
+          fallbackSend.error || 'Vision analysis failed and fallback message send failed',
+          retry
+        );
+        return { result: 'failed_image_ai_and_fallback', retry };
       }
 
+      const steppedIn = await merchantSteppedIn();
+      if (steppedIn) return steppedIn;
       visionReply = await firstContactText(visionReply);
       const primarySend = await sendTrackedWhatsAppMessage({
         merchantId,
@@ -543,10 +583,9 @@ export async function processWhatsAppInboundEvent(
       });
 
       if (!primarySend.success) {
-        await setInboundStatus(inbound.id, 'failed', {
-          last_error: primarySend.error || 'Failed to send AI vision response',
-        });
-        return { result: 'failed_image_ai_send', retry: primarySend.retryable === true };
+        const retry = primarySend.retryable === true;
+        await failInbound(inbound.id, primarySend.error || 'Failed to send AI vision response', retry);
+        return { result: 'failed_image_ai_send', retry };
       }
 
       await addMessageToConversation(conversationId, 'assistant', visionReply);
@@ -584,6 +623,8 @@ export async function processWhatsAppInboundEvent(
         { llmError, conversationId, merchantId, inboundEventId: inbound.id },
         'LLM generation failed'
       );
+      const steppedIn = await merchantSteppedIn();
+      if (steppedIn) return steppedIn;
       const fallbackText = await firstContactText(buildAiFallbackMessage(messageText));
       const fallbackSend = await sendTrackedWhatsAppMessage({
         merchantId,
@@ -599,14 +640,7 @@ export async function processWhatsAppInboundEvent(
 
       if (fallbackSend.success) {
         await addMessageToConversation(conversationId, 'assistant', fallbackText);
-        await serviceClient
-          .from('conversations')
-          .update({
-            escalation_status: 'pending',
-            escalation_requested_at: new Date().toISOString(),
-            conversation_status: 'human',
-          })
-          .eq('id', conversationId);
+        await handToTeam(conversationId);
         await setInboundStatus(inbound.id, 'processed', {
           last_error: null,
           processed_at: new Date().toISOString(),
@@ -614,10 +648,9 @@ export async function processWhatsAppInboundEvent(
         return { result: 'processed_ai_fallback_sent' };
       }
 
-      await setInboundStatus(inbound.id, 'failed', {
-        last_error: fallbackSend.error || 'LLM failed and fallback message send failed',
-      });
-      return { result: 'failed_ai_and_fallback', retry: fallbackSend.retryable === true };
+      const retry = fallbackSend.retryable === true;
+      await failInbound(inbound.id, fallbackSend.error || 'LLM failed and fallback message send failed', retry);
+      return { result: 'failed_ai_and_fallback', retry };
     }
 
     await updateConversationState(conversationId, aiResponse.intent);
@@ -626,6 +659,9 @@ export async function processWhatsAppInboundEvent(
     if (!keywordOptOut && aiResponse.intent === 'opt_out') {
       await recordCustomerOptOut(serviceClient, { merchantId, userId: user.userId, source: 'ai_intent' });
     }
+
+    const steppedIn = await merchantSteppedIn();
+    if (steppedIn) return steppedIn;
 
     const replyText = await firstContactText(aiResponse.response);
     const primarySend = await sendTrackedWhatsAppMessage({
@@ -641,10 +677,9 @@ export async function processWhatsAppInboundEvent(
     });
 
     if (!primarySend.success) {
-      await setInboundStatus(inbound.id, 'failed', {
-        last_error: primarySend.error || 'Failed to send AI response',
-      });
-      return { result: 'failed_ai_send', retry: primarySend.retryable === true };
+      const retry = primarySend.retryable === true;
+      await failInbound(inbound.id, primarySend.error || 'Failed to send AI response', retry);
+      return { result: 'failed_ai_send', retry };
     }
 
     await addMessageToConversation(conversationId, 'assistant', replyText);
@@ -666,6 +701,7 @@ export async function processWhatsAppInboundEvent(
       });
 
       if (upsellSend.success) {
+        await addMessageToConversation(conversationId, 'assistant', aiResponse.upsellMessage);
         await recordUpsellSent(serviceClient, {
           merchantId,
           userId: user.userId,
@@ -675,14 +711,7 @@ export async function processWhatsAppInboundEvent(
     }
 
     if (aiResponse.requiresHuman) {
-      await serviceClient
-        .from('conversations')
-        .update({
-          escalation_status: 'pending',
-          escalation_requested_at: new Date().toISOString(),
-          conversation_status: 'human',
-        })
-        .eq('id', conversationId);
+      await handToTeam(conversationId);
     }
 
     await setInboundStatus(inbound.id, 'processed', {
@@ -693,10 +722,7 @@ export async function processWhatsAppInboundEvent(
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown processing error';
     logger.error({ error, inboundEventId: inbound.id }, 'Failed to process WhatsApp inbound event');
-    await setInboundStatus(inbound.id, 'failed', {
-      last_error: message,
-      failed_at: new Date().toISOString(),
-    });
+    await failInbound(inbound.id, message, true);
     // A database or network hiccup: worth another try (replays are idempotent).
     return { result: 'failed_unhandled', retry: true };
   }

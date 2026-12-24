@@ -121,7 +121,7 @@ export function buildBuiltInWelcome(language: MessageLanguage, instructions: Wel
     const summary = row.recipe_summary?.trim();
     return (
       tpl.welcome_with_instructions +
-      `**${row.product_name ?? tpl.product}**\n${summary ? `${summary}\n` : ''}${row.usage_instructions}` +
+      `*${row.product_name ?? tpl.product}*\n${summary ? `${summary}\n` : ''}${row.usage_instructions}` +
       tpl.welcome_instructions_cta
     );
   }
@@ -132,7 +132,7 @@ export function buildBuiltInWelcome(language: MessageLanguage, instructions: Wel
   // so those products are listed by name only.
   const unique = notes.map((note) => notes.indexOf(note) === notes.lastIndexOf(note));
   const lines = shown.map((row, i) => {
-    const name = `• **${row.product_name ?? tpl.product}**`;
+    const name = `• *${row.product_name ?? tpl.product}*`;
     return unique[i] ? `${name}: ${notes[i]}` : name;
   });
   const hidden = instructions.length - MULTI_PRODUCT_LIMIT;

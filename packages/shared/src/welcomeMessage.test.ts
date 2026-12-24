@@ -12,7 +12,7 @@ describe('buildBuiltInWelcome', () => {
   it("gives one product's full usage notes", () => {
     expect(buildBuiltInWelcome('en', [serum])).toBe(
       'Hello! Thank you for your order. Here are the usage instructions for your products:\n\n' +
-        '**Serum A**\nNight use\nTwo drops at night on clean skin. Avoid the eye area.' +
+        '*Serum A*\nNight use\nTwo drops at night on clean skin. Avoid the eye area.' +
         '\n\nDo you have any questions about usage?'
     );
   });
@@ -22,15 +22,15 @@ describe('buildBuiltInWelcome', () => {
       const text = buildBuiltInWelcome(lang, [serum]);
       expect(text).not.toMatch(/Summary:|Özet:|Összefoglaló:|Zusammenfassung:|Σύνοψη:/);
     }
-    expect(buildBuiltInWelcome('en', [cream])).toContain('**Cream B**\nApply in the morning.');
+    expect(buildBuiltInWelcome('en', [cream])).toContain('*Cream B*\nApply in the morning.');
   });
 
   it('gives several products one short line each and an invitation to ask', () => {
     // The key summary when there is one, else the first sentence of the notes.
     expect(buildBuiltInWelcome('en', [serum, cream])).toBe(
       'Hello! Thank you for your order. A short note on each of your products:\n\n' +
-        '• **Serum A**: Night use\n' +
-        '• **Cream B**: Apply in the morning.' +
+        '• *Serum A*: Night use\n' +
+        '• *Cream B*: Apply in the morning.' +
         "\n\nYou can ask me anything about using them, and I'll send you the details."
     );
     expect(buildBuiltInWelcome('tr', [serum, cream])).toContain('her şeyi bana sorabilirsiniz');
@@ -43,14 +43,14 @@ describe('buildBuiltInWelcome', () => {
       recipe_summary: 'Snowboard from the Collection line.',
     });
     expect(buildBuiltInWelcome('en', [board('Liquid'), board('Oxygen'), serum])).toContain(
-      '• **Liquid**\n• **Oxygen**\n• **Serum A**: Night use'
+      '• *Liquid*\n• *Oxygen*\n• *Serum A*: Night use'
     );
   });
 
   it('thanks plainly when no product has a line of its own', () => {
     const board = (name: string) => ({ product_name: name, usage_instructions: 'Wax the base.', recipe_summary: 'Snowboard.' });
     expect(buildBuiltInWelcome('en', [board('Liquid'), board('Oxygen')])).toBe(
-      'Hello! Thank you for your order:\n\n• **Liquid**\n• **Oxygen**' +
+      'Hello! Thank you for your order:\n\n• *Liquid*\n• *Oxygen*' +
         "\n\nYou can ask me anything about using them, and I'll send you the details."
     );
   });
@@ -63,7 +63,7 @@ describe('buildBuiltInWelcome', () => {
   });
 
   it('names an unnamed product in the same language', () => {
-    expect(buildBuiltInWelcome('de', [{ usage_instructions: 'x' }])).toContain('**Produkt**');
+    expect(buildBuiltInWelcome('de', [{ usage_instructions: 'x' }])).toContain('*Produkt*');
   });
 
   it('thanks the customer when no product has notes', () => {

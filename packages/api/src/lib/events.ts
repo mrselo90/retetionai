@@ -56,6 +56,17 @@ export function generateIdempotencyKey(
 }
 
 /**
+ * The key a normalized event is stored under. Shopify's order ids are unique
+ * across stores; the ones in a CSV import are not ("1001" exists everywhere),
+ * and without the store in the key a second store's order was a "duplicate".
+ */
+export function eventIdempotencyKey(event: NormalizedEvent): string {
+  const orderRef =
+    event.source === 'shopify' ? event.external_order_id : `${event.merchant_id}:${event.external_order_id}`;
+  return generateIdempotencyKey(event.source, event.event_type, orderRef, event.occurred_at);
+}
+
+/**
  * Normalize Shopify order event
  */
 export function normalizeShopifyEvent(

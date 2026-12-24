@@ -25,6 +25,12 @@ export interface WhatsAppMessage {
    * a typed reply goes out as is.
    */
   typedByPerson?: boolean;
+  /**
+   * The same for every try of one message. The worker derives the WhatsApp
+   * message id from it, so a retry after a lost acknowledgement repeats the
+   * same message instead of sending a second one.
+   */
+  dedupeKey?: string;
 }
 
 export interface WhatsAppSendResponse {
@@ -197,6 +203,7 @@ export async function sendWhatsAppMessage(
         to: message.to,
         body: message.text,
         humanize: !message.typedByPerson,
+        ...(message.dedupeKey ? { dedupeKey: message.dedupeKey } : {}),
       },
       // Humanized sends queue per line and "type" for a few seconds each.
       timeoutMs: 120_000,
