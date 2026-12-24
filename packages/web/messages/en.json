@@ -1700,7 +1700,7 @@
           },
           {
             "q": "What happens if an order is cancelled or refunded?",
-            "a": "If you cancel the order in Shopify, its waiting messages are cancelled. A refund or return on its own does not stop them yet."
+            "a": "Its waiting messages are not sent. Recete checks the order in Shopify right before each one: a cancelled, fully refunded or fully returned order gets no more messages, and an open return holds back the message due at that moment. A partial refund does not stop them."
           }
         ]
       },
