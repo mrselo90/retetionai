@@ -288,6 +288,8 @@ billing.get('/addons', async (c) => {
       status: merchantAddon?.status || 'inactive',
       activatedAt: merchantAddon?.activated_at || null,
       planAllowed,
+      // False until add-ons can be bought (ADDONS_UNAVAILABLE below).
+      purchasable: false,
     };
   });
 

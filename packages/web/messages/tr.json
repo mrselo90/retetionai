@@ -1,6 +1,9 @@
 {
   "Common": {
-    "close": "Kapat"
+    "close": "Kapat",
+    "cancel": "İptal",
+    "confirm": "Onayla",
+    "save": "Kaydet"
   },
   "Signup": {
     "title": "Hesap oluştur",
@@ -366,7 +369,8 @@
       "chunks": "parça",
       "chunksUnknown": "Parça sayısı kullanılamıyor",
       "edit": "Düzenleyin",
-      "deleteConfirm": "Bu ürünü silmek istediğinizden emin misiniz?"
+      "deleteConfirm": "Bu ürünü silmek istediğinizden emin misiniz?",
+      "delete": "Sil"
     },
     "knowledge": {
       "scoreBadge": "Bilgi {score}",
@@ -496,7 +500,7 @@
       "sentimentLabel": "Duygu",
       "sentimentAll": "Tüm duygular",
       "needsYou": "Sizi bekliyor",
-      "ai": "AI",
+      "ai": "Yapay zekâ",
       "groupLabel": "Konuşmaları filtrele",
       "all": "Tümü",
       "human": "İnsan",
@@ -715,7 +719,7 @@
       "privacy": "Veri ve gizlilik"
     },
     "title": "Ayarlar",
-    "description": "Bot davranışı ve API erişimini yönetin.",
+    "description": "Botu, bildirimleri ve verilerinizi yönetin.",
     "feedback": {
       "dismiss": "Kapatın",
       "reviewLanguages": "Dil ayarlarını inceleyin",
@@ -746,7 +750,7 @@
         "title": "WhatsApp mesaj gönderme kuralı",
         "always": {
           "label": "Her zaman gönder",
-          "help": "Müşteri sipariş verdiğinde ürün Recete'de tanımlı olsun olmasın WhatsApp mesajı gönderilir. Tanımlı ürünler için kullanım talimatları eklenir, tanımsız ürünler için genel karşılama mesajı gönderilir."
+          "help": "Sipariş teslim edildiğinde, ürünler Recete'de tanımlı olsun olmasın WhatsApp mesajı gönderilir. Tanımlı ürünler için kullanım talimatları eklenir, tanımsız ürünler için genel karşılama mesajı gönderilir."
         },
         "all_products_required": {
           "label": "Tüm ürünler tanımlıysa gönder",
@@ -806,14 +810,19 @@
         "creative": "Yaratıcı (1,0)"
       },
       "whatsappSenderDesc": "Giden mesajlar için hangi numara kullanılsın?",
-      "welcomeTemplateLabel": "İlk WhatsApp mesaj şablonu (T+0 hoş geldin)",
+      "welcomeTemplateLabel": "WhatsApp karşılama mesajı",
       "welcomeTemplatePlaceholder": "Merhaba 😊\nÜrünleriniz teslim edilmiş olmalı. Kullanımı hakkında sorunuz var mı?\n\nSipariş no: {{order_number}}\nÜrünler:\n{{product_list}}\n\nİsterseniz satın aldığınız ürünler için kişiselleştirilmiş bir bakım rutini hazırlayabilirim.",
-      "welcomeTemplateDesc": "Boş bırakılırsa sistem varsayılan karşılama mesajı kullanılır. Doldurulursa T+0 mesajı için bu şablon kullanılır.",
+      "welcomeTemplateDesc": "Boş bırakılırsa varsayılan karşılama mesajı kullanılır.",
       "welcomeTemplatePlaceholdersTitle": "Kullanılabilir yer tutucular",
       "welcomeTemplatePlaceholderOrder": "{{order_number}} : Sipariş numarası (harici sipariş kimliği)",
       "welcomeTemplatePlaceholderProducts": "{{product_list}} : Siparişteki ürünler (satır başına bir)",
       "saveButton": "Ayarları kaydedin",
-      "saving": "Kaydediliyor..."
+      "saving": "Kaydediliyor...",
+      "previewSample": {
+        "firstName": "Ayşe",
+        "productNames": "C Vitamini Serumu ve Gece Kremi",
+        "productList": "- C Vitamini Serumu\n- Gece Kremi"
+      }
     },
     "multilingual": {
       "primaryTag": "birincil",
@@ -835,8 +844,9 @@
       "retry": "Tekrar dene",
       "pricePerMonth": "+{price} / ay",
       "title": "Modüller",
-      "description": "Yapay zekâ yeteneklerinizi artırmak için isteğe bağlı ücretli modüller.",
-      "empty": "Kullanılabilir modül yok"
+      "description": "Yapay zekâ yeteneklerinizi artırmak için isteğe bağlı modüller.",
+      "empty": "Kullanılabilir modül yok",
+      "comingSoon": "Yakında"
     },
     "guardrails": {
       "title": "Kurallar",
@@ -1007,14 +1017,15 @@
       "avgSentiment": "Ort. duyarlılık",
       "interactionRate": "Etkileşim oranı",
       "returnRate": "İade oranı",
-      "totalUsers": "Toplam kullanıcı",
+      "totalUsers": "Toplam müşteri",
       "totalOrders": "Toplam sipariş",
-      "activeUsers": "aktif kullanıcı",
-      "orders": "toplam sipariş"
+      "interactionRateHint": "{total} müşteriden {engaged} tanesi size yazdı",
+      "returnRateHint": "{count} siparişte",
+      "totalUsersHint": "Müşteri listenizdeki herkes"
     },
     "roi": {
       "savedReturns": "Kurtarılan iadeler",
-      "savedReturnsDesc": "Şikayet → olumlu sonuç konuşmaları",
+      "savedReturnsDesc": "İadeyle sonuçlanmayan iade talepleri",
       "repeatPurchases": "Tekrar satın alımlar",
       "repeatPurchasesDesc": "Konuşması olan ve yeniden satın alan müşteriler",
       "resolvedConversations": "Çözülen konuşmalar",
@@ -1026,8 +1037,8 @@
     },
     "charts": {
       "dau": {
-        "title": "Günlük aktif kullanıcı (DAU)",
-        "users": "kullanıcı"
+        "title": "Günlük yazan müşteri",
+        "users": "müşteri"
       },
       "volume": {
         "title": "Mesaj hacmi",
@@ -1045,6 +1056,10 @@
       "positive": "Olumlu",
       "neutral": "Nötr",
       "negative": "Olumsuz"
+    },
+    "sections": {
+      "range": "Seçili tarihler",
+      "allTime": "Tüm zamanlar"
     }
   },
   "ShopifyMap": {
@@ -1078,10 +1093,6 @@
       "dismiss": "Kapatın"
     },
     "toasts": {
-      "shopifyNotConnected": {
-        "title": "Shopify bağlı değil",
-        "message": "Önce Entegrasyonlar sayfasından Shopify’ı bağlayın."
-      },
       "loadError": {
         "title": "Veri yüklenirken hata",
         "message": "Yükleme sırasında bir hata oluştu."
@@ -1535,7 +1546,7 @@
     "moduleDescription": "Yapay zekâ destekli iade önleme. İade niyetini algılar; kullanım rehberleri ve video öğreticilerle müşterilerin üründen değer almasına yardımcı olur.",
     "priceNote": "+${price}/ay",
     "enableConfirmTitle": "İade önleme etkinleştirilsin mi?",
-    "enableConfirmMessage": "Bu, faturalandırmanıza ayda ${price} ekler. Yapay zekâ, müşteriler ürünleri iade etmeden önce proaktif yardım eder.",
+    "enableConfirmMessage": "Bu, faturanıza ayda {price} ekler. Yapay zekâ, müşteriler ürünleri iade etmeden önce proaktif yardım eder.",
     "enableConfirmButton": "Etkinleştirin ve abone olun",
     "disableConfirmTitle": "İade önleme devre dışı bırakılsın mı?",
     "disableConfirmMessage": "Modül devre dışı bırakılır. İstediğiniz zaman yeniden etkinleştirebilirsiniz.",

@@ -19,7 +19,7 @@ import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getErrorStatus } from '@/lib/errors';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ConversationList } from '@/components/recete/ConversationList';
 import type { ConversationListItem, ConversationStatus } from '@/components/recete/ConversationList';
 import { FilterTabs } from '@/components/recete/FilterTabs';
@@ -50,6 +50,7 @@ const POLL_MS = 10_000;
 
 export default function ConversationsLayout({ children }: { children: React.ReactNode }) {
   const t = useTranslations('Conversations');
+  const locale = useLocale();
   const pathname = usePathname();
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
   // When the list was fetched: relative times count from here, so render stays pure.
@@ -153,7 +154,7 @@ export default function ConversationsLayout({ children }: { children: React.Reac
     if (hours < 24) return t('list.time.hoursAgo', { h: hours });
     const days = Math.floor(hours / 24);
     if (days < 7) return t('list.time.daysAgo', { d: days });
-    return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
   const counts = {

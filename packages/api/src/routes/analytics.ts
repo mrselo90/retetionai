@@ -8,6 +8,8 @@ import { authMiddleware } from '../middleware/auth.js';
 import { getSupabaseServiceClient } from '@recete/shared';
 import { getCache, setCache } from '../lib/cache.js';
 import { getMerchantImpact, normalizeImpactDays } from '../lib/merchantImpact.js';
+import { buildDailyActivity, toUtcDay, type ActivityConversation } from '../lib/dailyActivity.js';
+import { fetchAllRows } from '../lib/fetchAllRows.js';
 
 const analytics = new Hono();
 
@@ -21,11 +23,14 @@ analytics.use('/*', authMiddleware);
 analytics.get('/dashboard', async (c) => {
   try {
     const merchantId = c.get('merchantId') as string;
-    const startDate = c.req.query('startDate') || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const endDate = c.req.query('endDate') || new Date().toISOString();
+    const today = new Date().toISOString().slice(0, 10);
+    const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const startDate = toUtcDay(c.req.query('startDate') || '') ?? monthAgo;
+    const endDate = toUtcDay(c.req.query('endDate') || '') ?? today;
 
     // Check cache first (5 minute cache)
-    const cacheKey = `${merchantId}:${startDate}:${endDate}`;
+    // v2: the numbers changed meaning; do not serve ones cached before that.
+    const cacheKey = `v2:${merchantId}:${startDate}:${endDate}`;
     const cached = await getCache<any>('analytics_dashboard', cacheKey);
     if (cached) {
       return c.json(cached);
@@ -33,118 +38,23 @@ analytics.get('/dashboard', async (c) => {
 
     const serviceClient = getSupabaseServiceClient();
 
-    // Get merchant's users
-    const { data: merchantUsers } = await serviceClient
-      .from('users')
-      .select('id')
-      .eq('merchant_id', merchantId);
-
-    const userIds = merchantUsers?.map((u) => u.id) || [];
-
-    /*
-     * The DAU and message-volume charts used to ignore startDate/endDate
-     * entirely and always compute "the 30 days ending today", no matter what
-     * range the merchant picked with the date inputs on screen. Changing the
-     * range visibly moved nothing except one hidden metric (avgSentiment,
-     * gated off below because analytics_events has no writer yet) — the date
-     * picker looked interactive and did nothing. Both charts, plus the return
-     * rate below, now use the requested range.
-     *
-     * Capped at 366 days so a merchant selecting a multi-year span can't make
-     * this build a bucket per day into the tens of thousands.
-     */
+    // Both days are inclusive.
     const rangeStart = new Date(startDate);
-    const rangeEndInclusive = new Date(endDate);
-    rangeEndInclusive.setHours(0, 0, 0, 0);
-    const rangeEndExclusive = new Date(rangeEndInclusive);
-    rangeEndExclusive.setDate(rangeEndExclusive.getDate() + 1);
+    const rangeEndExclusive = new Date(Date.parse(endDate) + 86_400_000);
 
-    const rawDayCount = Math.round((rangeEndInclusive.getTime() - rangeStart.getTime()) / 86_400_000) + 1;
-    const dayCount = Number.isFinite(rawDayCount) ? Math.min(Math.max(rawDayCount, 1), 366) : 30;
-
-    // Optimize: Fetch all conversations in the selected range at once
-    const { data: recentConversations } = userIds.length > 0
-      ? await serviceClient
-          .from('conversations')
-          .select('user_id, updated_at, history')
-          .in('user_id', userIds)
-          .gte('updated_at', rangeStart.toISOString())
-          .lt('updated_at', rangeEndExclusive.toISOString())
-      : { data: [] };
-
-    // Optimize: Fetch all scheduled tasks in the selected range at once
-    const { data: recentTasks } = userIds.length > 0
-      ? await serviceClient
-          .from('scheduled_tasks')
-          .select('user_id, executed_at')
-          .in('user_id', userIds)
-          .eq('status', 'completed')
-          .gte('executed_at', rangeStart.toISOString())
-          .lt('executed_at', rangeEndExclusive.toISOString())
-      : { data: [] };
-
-    // Build DAU and Message Volume data in memory
-    const dauMap = new Map<string, Set<string>>();
-    const messageMap = new Map<string, { sent: number; received: number }>();
-
-    // Initialize every day in the selected range
-    for (let i = dayCount - 1; i >= 0; i--) {
-      const date = new Date(rangeEndInclusive);
-      date.setDate(date.getDate() - i);
-      const dateStr = date.toISOString().split('T')[0];
-      dauMap.set(dateStr, new Set());
-      messageMap.set(dateStr, { sent: 0, received: 0 });
-    }
-
-    // Process conversations (for DAU and received messages)
-    (recentConversations || []).forEach((conv: any) => {
-      const updatedDate = new Date(conv.updated_at);
-      updatedDate.setHours(0, 0, 0, 0);
-      const dateStr = updatedDate.toISOString().split('T')[0];
-      
-      if (dauMap.has(dateStr)) {
-        dauMap.get(dateStr)!.add(conv.user_id);
-        
-        // Count received messages
-        const history = (conv.history as any[]) || [];
-        const receivedCount = history.filter((msg) => msg.role === 'user').length;
-        const current = messageMap.get(dateStr)!;
-        messageMap.set(dateStr, { ...current, received: current.received + receivedCount });
-      }
-    });
-
-    // Process scheduled tasks (for sent messages)
-    (recentTasks || []).forEach((task: any) => {
-      const executedDate = new Date(task.executed_at);
-      executedDate.setHours(0, 0, 0, 0);
-      const dateStr = executedDate.toISOString().split('T')[0];
-      
-      if (messageMap.has(dateStr)) {
-        const current = messageMap.get(dateStr)!;
-        messageMap.set(dateStr, { ...current, sent: current.sent + 1 });
-      }
-    });
-
-    // Convert maps to arrays, walking the same date range used to fetch the data above.
-    const dauData: Array<{ date: string; count: number }> = [];
-    const messageVolume: Array<{ date: string; sent: number; received: number }> = [];
-
-    for (let i = dayCount - 1; i >= 0; i--) {
-      const date = new Date(rangeEndInclusive);
-      date.setDate(date.getDate() - i);
-      const dateStr = date.toISOString().split('T')[0];
-
-      dauData.push({
-        date: dateStr,
-        count: dauMap.get(dateStr)?.size || 0,
-      });
-
-      const msgData = messageMap.get(dateStr) || { sent: 0, received: 0 };
-      messageVolume.push({
-        date: dateStr,
-        ...msgData,
-      });
-    }
+    // Every conversation that can hold a message from the range: begun before it
+    // ends, touched after it starts. The messages are then dated one by one.
+    const conversations = await fetchAllRows<ActivityConversation>((from, to) =>
+      serviceClient
+        .from('conversations')
+        .select('id, user_id, history, users!inner(merchant_id)')
+        .eq('users.merchant_id', merchantId)
+        .gte('updated_at', rangeStart.toISOString())
+        .lt('created_at', rangeEndExclusive.toISOString())
+        .order('id')
+        .range(from, to)
+    );
+    const { dau, messageVolume } = buildDailyActivity(conversations, startDate, endDate);
 
     // Average sentiment within the selected range.
     const { data: analyticsEvents } = await serviceClient
@@ -160,28 +70,28 @@ analytics.get('/dashboard', async (c) => {
       : 0;
 
     /*
-     * Total users and interaction rate stay all-time rather than scoped to the
-     * range: "total users" means the merchant's whole customer book, and
-     * "interaction rate" is how much of that book has ever engaged. Scoping
-     * either to a date window would require picking a different, unasked-for
-     * definition (signed up in range? active in range?) with no single obvious
-     * answer, so this is left as the one metric on the page that the date
-     * picker does not affect — unlike DAU/message volume/return rate above and
-     * below, which had a single unambiguous fix.
+     * Customers and interaction rate are all-time, not scoped to the range: the
+     * whole customer book, and how many of them have ever written. The page
+     * shows them under "All time". Customers are counted, not conversations:
+     * one with two orders has two conversations.
      */
     const { count: totalUsers } = await serviceClient
       .from('users')
       .select('*', { count: 'exact', head: true })
       .eq('merchant_id', merchantId);
 
-    const { count: usersWithConversations } = await serviceClient
-      .from('conversations')
-      .select('user_id', { count: 'exact', head: true })
-      .in('user_id', userIds);
+    const customerConversations = await fetchAllRows<{ user_id: string }>((from, to) =>
+      serviceClient
+        .from('conversations')
+        .select('id, user_id, users!inner(merchant_id)')
+        .eq('users.merchant_id', merchantId)
+        .contains('history', JSON.stringify([{ role: 'user' }]))
+        .order('id')
+        .range(from, to)
+    );
+    const engagedUsers = new Set(customerConversations.map((row) => row.user_id)).size;
 
-    const interactionRate = totalUsers && totalUsers > 0
-      ? Math.round((usersWithConversations || 0) / totalUsers * 100)
-      : 0;
+    const interactionRate = totalUsers ? Math.round((engagedUsers / totalUsers) * 100) : 0;
 
     // Return rate (orders with status 'returned' / total orders) within the selected range.
     const { count: totalOrders } = await serviceClient
@@ -208,11 +118,12 @@ analytics.get('/dashboard', async (c) => {
         startDate,
         endDate,
       },
-      dau: dauData,
+      dau,
       messageVolume,
       metrics: {
         avgSentiment: Math.round(avgSentiment * 100) / 100,
         interactionRate,
+        engagedUsers,
         returnRate,
         totalUsers: totalUsers || 0,
         totalOrders: totalOrders || 0,
@@ -241,15 +152,12 @@ analytics.get('/roi', async (c) => {
     const merchantId = c.get('merchantId') as string;
     const serviceClient = getSupabaseServiceClient();
 
-    // Get merchant's users
-    const { data: merchantUsers } = await serviceClient
+    const { count: totalUsers } = await serviceClient
       .from('users')
-      .select('id')
+      .select('id', { count: 'exact', head: true })
       .eq('merchant_id', merchantId);
 
-    const userIds = (merchantUsers || []).map((u: any) => u.id);
-
-    if (userIds.length === 0) {
+    if (!totalUsers) {
       return c.json({
         roi: {
           savedReturns: 0,
@@ -263,20 +171,25 @@ analytics.get('/roi', async (c) => {
       });
     }
 
-    // Saved returns: conversations that started with complaint and are now resolved
-    const { data: allConversations } = await serviceClient
-      .from('conversations')
-      .select('id, user_id, history, current_state, conversation_status')
-      .in('user_id', userIds);
+    const allConversations = await fetchAllRows<
+      ActivityConversation & { conversation_status: string | null }
+    >((from, to) =>
+      serviceClient
+        .from('conversations')
+        .select('id, user_id, history, conversation_status, users!inner(merchant_id)')
+        .eq('users.merchant_id', merchantId)
+        .order('id')
+        .range(from, to)
+    );
 
-    let totalMessageCount = 0;
-    const conversationsTotal = allConversations?.length || 0;
-    const resolvedCount = allConversations?.filter((cv: any) => cv.conversation_status === 'resolved').length || 0;
-
-    (allConversations || []).forEach((conv: any) => {
-      const history = (conv.history as any[]) || [];
-      totalMessageCount += history.length;
-    });
+    const conversationsTotal = allConversations.length;
+    const resolvedCount = allConversations.filter(
+      (conversation) => conversation.conversation_status === 'resolved'
+    ).length;
+    const totalMessageCount = allConversations.reduce(
+      (sum, { history }) => sum + (Array.isArray(history) ? history.length : 0),
+      0
+    );
 
     // Saved returns: use structured return_prevention_attempts data
     const { count: savedReturns } = await serviceClient
@@ -286,19 +199,22 @@ analytics.get('/roi', async (c) => {
       .eq('outcome', 'prevented');
 
     // Repeat purchases: users with conversations who have >1 order
-    const { data: repeatData } = await serviceClient
-      .from('orders')
-      .select('user_id')
-      .eq('merchant_id', merchantId)
-      .in('user_id', userIds);
+    const repeatData = await fetchAllRows<{ user_id: string | null }>((from, to) =>
+      serviceClient
+        .from('orders')
+        .select('id, user_id')
+        .eq('merchant_id', merchantId)
+        .order('id')
+        .range(from, to)
+    );
 
     const ordersByUser = new Map<string, number>();
-    (repeatData || []).forEach((o: any) => {
-      ordersByUser.set(o.user_id, (ordersByUser.get(o.user_id) || 0) + 1);
+    repeatData.forEach(({ user_id }) => {
+      if (user_id) ordersByUser.set(user_id, (ordersByUser.get(user_id) || 0) + 1);
     });
 
     // Users with conversations
-    const usersWithConvs = new Set((allConversations || []).map((cv: any) => cv.user_id));
+    const usersWithConvs = new Set(allConversations.map((conversation) => conversation.user_id));
     let repeatPurchases = 0;
     ordersByUser.forEach((count, uid) => {
       if (usersWithConvs.has(uid) && count > 1) repeatPurchases++;
@@ -315,9 +231,7 @@ analytics.get('/roi', async (c) => {
       ? sentimentEvents.reduce((sum: number, e: any) => sum + (Number(e.sentiment_score) || 0), 0) / sentimentEvents.length
       : 0;
 
-    const interactionRate = userIds.length > 0
-      ? Math.round((usersWithConvs.size / userIds.length) * 100)
-      : 0;
+    const interactionRate = Math.round((usersWithConvs.size / totalUsers) * 100);
 
     return c.json({
       roi: {
@@ -329,7 +243,7 @@ analytics.get('/roi', async (c) => {
         avgSentiment: Math.round(avgSentiment * 100) / 100,
         interactionRate,
         usersWithConversations: usersWithConvs.size,
-        totalUsers: userIds.length,
+        totalUsers,
       },
     });
   } catch (error) {

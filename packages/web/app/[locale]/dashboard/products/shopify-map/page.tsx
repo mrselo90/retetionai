@@ -120,12 +120,8 @@ export default function ShopifyMapPage() {
         typeof err === 'object' && err !== null && 'message' in err
           ? String((err as { message?: string }).message ?? '')
           : '';
-      if (message.includes('Shopify integration not found') || message.includes('404')) {
-        toast.warning(
-          t('toasts.shopifyNotConnected.title'),
-          t('toasts.shopifyNotConnected.message')
-        );
-      } else {
+      // Not connected needs no toast: the empty page says so, with the button to fix it.
+      if (!message.includes('Shopify integration not found') && !message.includes('404')) {
         toast.error(t('toasts.loadError.title'), message || t('toasts.loadError.message'));
       }
     } finally {

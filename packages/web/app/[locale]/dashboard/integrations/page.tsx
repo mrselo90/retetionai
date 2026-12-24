@@ -9,7 +9,7 @@ import { PageFeedbackCard } from '@/components/ui/PageFeedbackCard';
 import { Badge, EmptyState } from '@/components/recete';
 import type { BadgeTone } from '@/components/recete';
 import { Trash2, Plug, Upload, Code, ShoppingBag } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { WhatsAppConnectCard } from '@/components/recete/WhatsAppConnectCard';
 
@@ -39,6 +39,7 @@ const ENABLE_MANUAL_INTEGRATION = false;
 
 export default function IntegrationsPage() {
   const t = useTranslations('Integrations');
+  const locale = useLocale();
   const fieldPrefix = useId();
   const shopifyTitleId = useId();
   const csvTitleId = useId();
@@ -679,7 +680,11 @@ export default function IntegrationsPage() {
                         </h3>
                         <p className="r-hint" style={{ marginTop: 3 }}>
                           {t('createdLabel')}{' '}
-                          {new Date(integration.created_at).toLocaleDateString('en-GB')}
+                          {new Date(integration.created_at).toLocaleDateString(locale, {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
                         </p>
                       </div>
                     </div>

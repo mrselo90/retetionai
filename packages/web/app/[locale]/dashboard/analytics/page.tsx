@@ -18,6 +18,7 @@ interface AnalyticsData {
   metrics: {
     avgSentiment: number;
     interactionRate: number;
+    engagedUsers: number;
     returnRate: number;
     totalUsers: number;
     totalOrders: number;
@@ -195,7 +196,8 @@ export default function AnalyticsPage() {
 
       {analytics && hasData ? (
         <>
-          {/* Key metrics */}
+          {/* Follows the date picker */}
+          <p className="r-eyebrow" style={{ margin: 0 }}>{t('sections.range')}</p>
           <div className="r-kpi-grid">
             {hasSentimentData ? (
               <div className="r-kpi-card">
@@ -209,31 +211,78 @@ export default function AnalyticsPage() {
                 </div>
               </div>
             ) : null}
-
-            <div className="r-kpi-card">
-              <span className="r-kpi-icon"><BarChart3 size={17} aria-hidden="true" /></span>
-              <div style={{ minWidth: 0 }}>
-                <div className="r-kpi-label" style={{ marginTop: 0 }}>{t('metrics.interactionRate')}</div>
-                <div className="r-kpi-value" style={{ fontSize: 'var(--r-text-2xl)', marginTop: 4 }}>{analytics.metrics.interactionRate}%</div>
-                <div className="r-kpi-hint">{analytics.metrics.totalUsers} {t('metrics.activeUsers')}</div>
-              </div>
-            </div>
-
             <div className="r-kpi-card">
               <span className="r-kpi-icon" style={{ background: 'var(--r-danger-bg)', color: 'var(--r-danger)' }}><TrendingDown size={17} aria-hidden="true" /></span>
               <div style={{ minWidth: 0 }}>
                 <div className="r-kpi-label" style={{ marginTop: 0 }}>{t('metrics.returnRate')}</div>
                 <div className="r-kpi-value" style={{ fontSize: 'var(--r-text-2xl)', marginTop: 4 }}>{analytics.metrics.returnRate}%</div>
-                <div className="r-kpi-hint">{analytics.metrics.totalOrders} {t('metrics.orders')}</div>
+                <div className="r-kpi-hint">{t('metrics.returnRateHint', { count: analytics.metrics.totalOrders })}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Charts */}
+          <div className="r-two-col">
+            <div className="r-card">
+              <p className="r-card-title" style={{ marginBottom: 10 }}>{t('charts.dau.title')}</p>
+              <div style={{ height: 300, width: '100%' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={analytics.dau} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID} />
+                    <XAxis dataKey="date" tickFormatter={tickFormatter} tick={{ fontSize: 12, fill: CHART_TICK }} axisLine={false} tickLine={false} dy={10} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: CHART_TICK }} allowDecimals={false} />
+                    <Tooltip
+                      cursor={{ fill: CHART_BRAND_TINT }}
+                      contentStyle={{ borderRadius: 8, border: `1px solid ${CHART_GRID}`, boxShadow: '0 4px 12px rgba(14,21,18,0.08)' }}
+                      labelStyle={{ color: '#0E1512', fontWeight: 600, marginBottom: 4 }}
+                      labelFormatter={labelFormatter}
+                    />
+                    <Bar dataKey="count" name={t('charts.dau.users')} fill={CHART_BRAND} radius={[4, 4, 0, 0]} maxBarSize={50} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             </div>
 
+            <div className="r-card">
+              <p className="r-card-title" style={{ marginBottom: 10 }}>{t('charts.volume.title')}</p>
+              <div style={{ height: 300, width: '100%' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={analytics.messageVolume} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID} />
+                    <XAxis dataKey="date" tickFormatter={tickFormatter} tick={{ fontSize: 12, fill: CHART_TICK }} axisLine={false} tickLine={false} dy={10} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: CHART_TICK }} allowDecimals={false} />
+                    <Tooltip
+                      cursor={{ fill: CHART_BRAND_TINT }}
+                      contentStyle={{ borderRadius: 8, border: `1px solid ${CHART_GRID}`, boxShadow: '0 4px 12px rgba(14,21,18,0.08)' }}
+                      labelStyle={{ color: '#0E1512', fontWeight: 600, marginBottom: 4 }}
+                      labelFormatter={labelFormatter}
+                    />
+                    <Legend verticalAlign="top" height={36} iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, fontWeight: 500 }} />
+                    <Bar dataKey="sent" name={t('charts.volume.sent')} fill={CHART_SUCCESS} radius={[0, 0, 4, 4]} stackId="a" maxBarSize={50} />
+                    <Bar dataKey="received" name={t('charts.volume.received')} fill={CHART_BRAND} radius={[4, 4, 0, 0]} stackId="a" maxBarSize={50} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* Everything since the store started: the date picker does not change these */}
+          <p className="r-eyebrow" style={{ margin: 0 }}>{t('sections.allTime')}</p>
+          <div className="r-kpi-grid">
+            <div className="r-kpi-card">
+              <span className="r-kpi-icon"><BarChart3 size={17} aria-hidden="true" /></span>
+              <div style={{ minWidth: 0 }}>
+                <div className="r-kpi-label" style={{ marginTop: 0 }}>{t('metrics.interactionRate')}</div>
+                <div className="r-kpi-value" style={{ fontSize: 'var(--r-text-2xl)', marginTop: 4 }}>{analytics.metrics.interactionRate}%</div>
+                <div className="r-kpi-hint">{t('metrics.interactionRateHint', { engaged: analytics.metrics.engagedUsers, total: analytics.metrics.totalUsers })}</div>
+              </div>
+            </div>
             <div className="r-kpi-card">
               <span className="r-kpi-icon"><Users size={17} aria-hidden="true" /></span>
               <div style={{ minWidth: 0 }}>
                 <div className="r-kpi-label" style={{ marginTop: 0 }}>{t('metrics.totalUsers')}</div>
                 <div className="r-kpi-value" style={{ fontSize: 'var(--r-text-2xl)', marginTop: 4 }}>{analytics.metrics.totalUsers}</div>
-                <div className="r-kpi-hint">{t('metrics.activeUsers')}</div>
+                <div className="r-kpi-hint">{t('metrics.totalUsersHint')}</div>
               </div>
             </div>
           </div>
@@ -335,50 +384,6 @@ export default function AnalyticsPage() {
             </div>
           ) : null}
 
-          {/* Charts */}
-          <div className="r-two-col">
-            <div className="r-card">
-              <p className="r-card-title" style={{ marginBottom: 10 }}>{t('charts.dau.title')}</p>
-              <div style={{ height: 300, width: '100%' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={analytics.dau} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID} />
-                    <XAxis dataKey="date" tickFormatter={tickFormatter} tick={{ fontSize: 12, fill: CHART_TICK }} axisLine={false} tickLine={false} dy={10} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: CHART_TICK }} allowDecimals={false} />
-                    <Tooltip
-                      cursor={{ fill: CHART_BRAND_TINT }}
-                      contentStyle={{ borderRadius: 8, border: `1px solid ${CHART_GRID}`, boxShadow: '0 4px 12px rgba(14,21,18,0.08)' }}
-                      labelStyle={{ color: '#0E1512', fontWeight: 600, marginBottom: 4 }}
-                      labelFormatter={labelFormatter}
-                    />
-                    <Bar dataKey="count" name={t('charts.dau.users')} fill={CHART_BRAND} radius={[4, 4, 0, 0]} maxBarSize={50} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="r-card">
-              <p className="r-card-title" style={{ marginBottom: 10 }}>{t('charts.volume.title')}</p>
-              <div style={{ height: 300, width: '100%' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={analytics.messageVolume} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID} />
-                    <XAxis dataKey="date" tickFormatter={tickFormatter} tick={{ fontSize: 12, fill: CHART_TICK }} axisLine={false} tickLine={false} dy={10} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: CHART_TICK }} allowDecimals={false} />
-                    <Tooltip
-                      cursor={{ fill: CHART_BRAND_TINT }}
-                      contentStyle={{ borderRadius: 8, border: `1px solid ${CHART_GRID}`, boxShadow: '0 4px 12px rgba(14,21,18,0.08)' }}
-                      labelStyle={{ color: '#0E1512', fontWeight: 600, marginBottom: 4 }}
-                      labelFormatter={labelFormatter}
-                    />
-                    <Legend verticalAlign="top" height={36} iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, fontWeight: 500 }} />
-                    <Bar dataKey="sent" name={t('charts.volume.sent')} fill={CHART_SUCCESS} radius={[0, 0, 4, 4]} stackId="a" maxBarSize={50} />
-                    <Bar dataKey="received" name={t('charts.volume.received')} fill={CHART_BRAND} radius={[4, 4, 0, 0]} stackId="a" maxBarSize={50} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </div>
         </>
       ) : (
         <div className="r-card">

@@ -17,6 +17,8 @@ interface Addon {
   priceMonthly: number;
   status: string;
   planAllowed: boolean;
+  /** False while the add-on cannot be bought: no price, no button, "Coming soon". */
+  purchasable: boolean;
 }
 
 /** Shopify recurring charges for add-ons are created in USD (lib/shopifyBilling.ts). */
@@ -81,7 +83,9 @@ export default function ModulesPage() {
 
     const ok = await confirm({
       title: enabling ? rp('enableConfirmTitle') : rp('disableConfirmTitle'),
-      message: enabling ? rp('enableConfirmMessage') : rp('disableConfirmMessage'),
+      message: enabling
+        ? rp('enableConfirmMessage', { price: formatPrice(addon.priceMonthly) })
+        : rp('disableConfirmMessage'),
       confirmLabel: enabling ? rp('enableConfirmButton') : rp('disableConfirmButton'),
       cancelLabel: rp('cancel'),
     });
@@ -152,6 +156,7 @@ export default function ModulesPage() {
         ) : (
           addons.map((addon) => {
             const active = addon.status === 'active';
+            const comingSoon = !active && !addon.purchasable;
             /*
              * Name and description come from the add-on itself. They used to be
              * hardcoded to the return-prevention strings for every row, so a
@@ -162,7 +167,7 @@ export default function ModulesPage() {
               addon.key === 'return_prevention' ? rp('moduleDescription') : addon.description;
 
             return (
-              <PlanGatedFeature key={addon.key} isLocked={!addon.planAllowed} requiredPlan="Pro">
+              <PlanGatedFeature key={addon.key} isLocked={!comingSoon && !addon.planAllowed} requiredPlan="Pro">
                 <div
                   style={{
                     display: 'flex',
@@ -180,32 +185,40 @@ export default function ModulesPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                       <span className="r-table-strong" style={{ fontSize: 'var(--r-text-md)' }}>{name}</span>
                       <Badge tone={active ? 'success' : 'neutral'}>
-                        {active ? rp('statusActive') : rp('statusInactive')}
+                        {active
+                          ? rp('statusActive')
+                          : comingSoon
+                            ? t('modules.comingSoon')
+                            : rp('statusInactive')}
                       </Badge>
                     </div>
                     <p className="r-hint" style={{ marginTop: 4 }}>{description}</p>
-                    <p
-                      style={{
-                        fontSize: 'var(--r-text-sm-plus)',
-                        fontWeight: 'var(--r-weight-semibold)',
-                        color: 'var(--r-brand)',
-                        marginTop: 6,
-                      }}
-                    >
-                      {/* Was a hardcoded "$" and "/month"; the amount is real (USD),
-                          the formatting and the period label now are too. */}
-                      {t('modules.pricePerMonth', { price: formatPrice(addon.priceMonthly) })}
-                    </p>
+                    {comingSoon ? null : (
+                      <p
+                        style={{
+                          fontSize: 'var(--r-text-sm-plus)',
+                          fontWeight: 'var(--r-weight-semibold)',
+                          color: 'var(--r-brand)',
+                          marginTop: 6,
+                        }}
+                      >
+                        {/* Was a hardcoded "$" and "/month"; the amount is real (USD),
+                            the formatting and the period label now are too. */}
+                        {t('modules.pricePerMonth', { price: formatPrice(addon.priceMonthly) })}
+                      </p>
+                    )}
                   </div>
-                  <Button
-                    variant={active ? 'secondary' : 'primary'}
-                    size="sm"
-                    onClick={() => handleToggle(addon)}
-                    disabled={!addon.planAllowed || submittingKey !== null}
-                    loading={submittingKey === addon.key}
-                  >
-                    {active ? rp('disableConfirmButton') : rp('enableConfirmButton')}
-                  </Button>
+                  {comingSoon ? null : (
+                    <Button
+                      variant={active ? 'secondary' : 'primary'}
+                      size="sm"
+                      onClick={() => handleToggle(addon)}
+                      disabled={!addon.planAllowed || submittingKey !== null}
+                      loading={submittingKey === addon.key}
+                    >
+                      {active ? rp('disableConfirmButton') : rp('enableConfirmButton')}
+                    </Button>
+                  )}
                 </div>
               </PlanGatedFeature>
             );
