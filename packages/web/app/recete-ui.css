@@ -689,6 +689,10 @@
 }
 
 .r-inbox-list-head { padding: var(--r-space-8) 18px var(--r-space-6); }
+/* Tighter chips than elsewhere: the pane is 340px and the Turkish labels are the
+   longest, so this keeps all three on one row up to the 100 threads it loads. */
+.r-inbox-list-head .r-tabs { gap: var(--r-space-2); }
+.r-inbox-list-head .r-tab { font-size: var(--r-text-2xs); padding-inline: 7px; }
 .r-inbox-list-scroll { overflow-y: auto; flex: 1; min-height: 0; }
 
 .r-inbox-item {
