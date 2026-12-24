@@ -82,9 +82,9 @@
             "description": "Yapay zekânın müşteri sorularını doğru yanıtlayabilmesi için ürün talimatları ekleyin.",
             "action": "Ürün ekleyin"
           },
-          "sendFirstWhatsApp": {
-            "title": "WhatsApp'ı bağlayın ve mesajlaşmaya başlayın",
-            "description": "Mağazanızın WhatsApp numarasını Entegrasyonlar sayfasından bağlayın. İlk müşteri konuşmanız bu adımı tamamlar.",
+          "linkWhatsApp": {
+            "title": "WhatsApp'ı bağlayın",
+            "description": "Mağazanızın WhatsApp numarasını Entegrasyonlar sayfasından bağlayın. Numara bağlı değilken mesaj gönderilemez.",
             "action": "Entegrasyonları aç"
           }
         }
@@ -137,7 +137,7 @@
         "whatsappMessagesHint": "Bu ay otomatik gönderilenler (yanıtlar hariç)",
         "whatsappMessagesDetail": "Bot/ekibinizden giden toplam mesajlar.",
         "replyRate": "Müşteri yanıt oranı",
-        "replyRateHint": "Konuşma etkileşimi",
+        "replyRateHint": "Önce mesaj gönderilenler içinde",
         "replyRateDetail": "Mesajlara yanıt veren müşterilerin payı."
       },
       "recentOrders": {

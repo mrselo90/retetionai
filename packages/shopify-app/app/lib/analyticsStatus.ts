@@ -1,4 +1,4 @@
-/** Below this many conversations a rate says nothing about quality. */
+/** Below this many conversations started by the store, a reply rate says nothing about quality. */
 export const MIN_CONVERSATIONS_TO_JUDGE = 10;
 const LOW_RESPONSE_RATE = 25;
 
@@ -22,7 +22,8 @@ export type AnalyticsStatus = {
  */
 export function analyticsStatus(input: {
   whatsappDown: boolean;
-  totalConversations: number;
+  /** Conversations the store wrote first in; the reply rate is a share of these. */
+  contactedConversations: number;
   responseRate: number;
 }): AnalyticsStatus {
   const reviewThreads = { content: 'Review buyer threads', url: '/app/conversations' };
@@ -43,12 +44,12 @@ export function analyticsStatus(input: {
     };
   }
 
-  if (input.totalConversations < MIN_CONVERSATIONS_TO_JUDGE) {
+  if (input.contactedConversations < MIN_CONVERSATIONS_TO_JUDGE) {
     return {
       kind: 'too_early',
       label: 'Collecting data',
       title: 'Too early to judge performance',
-      description: `Recete needs at least ${MIN_CONVERSATIONS_TO_JUDGE} conversations before it rates performance. You have ${input.totalConversations}.`,
+      description: `Recete rates performance once it has started at least ${MIN_CONVERSATIONS_TO_JUDGE} conversations with customers. So far: ${input.contactedConversations}.`,
       tone: 'info',
       recommendation: {
         title: 'Read your first conversations',

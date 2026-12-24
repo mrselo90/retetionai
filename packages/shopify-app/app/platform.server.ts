@@ -127,6 +127,8 @@ export interface ShopifyMerchantOverview {
     preventedReturns: number;
     totalConversations: number;
     resolvedConversations: number;
+    /** Conversations the store wrote first in: what responseRate is a share of. */
+    contactedConversations?: number;
   };
   settings: {
     notificationPhone?: string | null;

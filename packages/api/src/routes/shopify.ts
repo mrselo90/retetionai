@@ -24,6 +24,7 @@ import { verifyShopifySessionToken } from '../lib/shopifySession.js';
 import { createShopifyOAuthState, verifyShopifyOAuthState } from '../lib/shopifyOAuthState.js';
 import { findShopifyIntegration } from '../lib/shopifyIntegrationLookup.js';
 import { getMerchantSubscription } from '../lib/billing.js';
+import { getReplyStats } from '../lib/replyRate.js';
 import {
   getCachedApiResponse,
   invalidateMerchantOverviewCache,
@@ -405,13 +406,14 @@ async function buildMerchantOverviewResponse(
     }
 
     // Counts only: this used to load every conversation with its full history
-    // on each overview request. A conversation counts
-    // as answered once it holds a second message (history->1 exists).
+    // on each overview request. resolvedConversations holds the ones with a
+    // second message (history->1 exists); the reply rate is counted apart.
     const [
       { count: conversationTotal },
       { count: resolvedConversationTotal },
       { count: returnedOrders },
       { count: preventedReturns },
+      replyStats,
     ] = await Promise.all([
         serviceClient
           .from('conversations')
@@ -432,12 +434,11 @@ async function buildMerchantOverviewResponse(
           .select('id', { count: 'exact', head: true })
           .eq('merchant_id', merchantId)
           .eq('outcome', 'prevented'),
+        getReplyStats(serviceClient, merchantId),
       ]);
 
     const conversationCount = conversationTotal || 0;
     const resolvedConversationCount = resolvedConversationTotal || 0;
-    const responseRate =
-      conversationCount > 0 ? Math.round((resolvedConversationCount / conversationCount) * 100) : 0;
 
     const totalOrders = ordersCountResult.count || 0;
     const returnRate =
@@ -467,13 +468,14 @@ async function buildMerchantOverviewResponse(
         totalOrders,
         activeUsers: activeUsersCountResult.count || 0,
         totalProducts: productsCountResult.count || 0,
-        responseRate,
+        responseRate: replyStats.rate,
       },
       analytics: {
         returnRate,
         preventedReturns: preventedReturns || 0,
         totalConversations: conversationCount,
         resolvedConversations: resolvedConversationCount,
+        contactedConversations: replyStats.contacted,
       },
       settings: {
         notificationPhone: (merchantResult.data as any).notification_phone || null,

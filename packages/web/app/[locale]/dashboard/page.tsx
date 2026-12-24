@@ -36,7 +36,9 @@ interface DashboardStats {
     messagesSent: number;
     totalProducts: number;
     responseRate: number;
+    contactedConversations: number;
   };
+  whatsappConnected: boolean;
   knowledgeHealth: {
     averageScore: number;
     productsAtRisk: number;
@@ -76,7 +78,15 @@ interface DashboardStats {
 }
 
 const DEFAULT_STATS: DashboardStats = {
-  kpis: { totalOrders: 0, activeUsers: 0, messagesSent: 0, totalProducts: 0, responseRate: 0 },
+  kpis: {
+    totalOrders: 0,
+    activeUsers: 0,
+    messagesSent: 0,
+    totalProducts: 0,
+    responseRate: 0,
+    contactedConversations: 0,
+  },
+  whatsappConnected: false,
   knowledgeHealth: {
     averageScore: 0,
     productsAtRisk: 0,
@@ -95,6 +105,7 @@ function normalizeDashboardStats(
 ): DashboardStats {
   return {
     kpis: { ...DEFAULT_STATS.kpis, ...(input?.kpis || {}) },
+    whatsappConnected: input?.whatsappConnected ?? DEFAULT_STATS.whatsappConnected,
     knowledgeHealth: {
       ...DEFAULT_STATS.knowledgeHealth,
       ...(input?.knowledgeHealth || {}),
@@ -250,6 +261,9 @@ export default function DashboardPage() {
     (displayStats.kpis.messagesSent ?? 0) > 0 ||
     displayStats.recentActivity.conversations.length > 0;
 
+  // A share of the customers the store messaged first; without any there is no rate.
+  const hasReplyRate = displayStats.kpis.contactedConversations > 0;
+
   const setupSteps = computeSetupSteps(displayStats).map((step) => ({
     ...step,
     title: t(`setup.steps.${step.id}.title`),
@@ -305,9 +319,11 @@ export default function DashboardPage() {
   const ordersEmptyActionLabel = hasIntegrationIssue
     ? t('setup.steps.connectShopify.action')
     : t('recentOrders.emptyAction');
-  const conversationsEmptyActionUrl = hasProducts ? '/dashboard/settings' : '/dashboard/products';
+  const conversationsEmptyActionUrl = hasProducts
+    ? '/dashboard/integrations'
+    : '/dashboard/products';
   const conversationsEmptyActionLabel = hasProducts
-    ? t('setup.steps.sendFirstWhatsApp.action')
+    ? t('setup.steps.linkWhatsApp.action')
     : t('setup.steps.addProduct.action');
 
   const knowledgeReasonLabel = (reasonCode: string | null) => {
@@ -332,8 +348,8 @@ export default function DashboardPage() {
         <h1 className="r-page-title">{t(greetingKey, { name: merchant.name || 'Merchant' })}</h1>
         {!statsFailed && hasConversationActivity ? (
           <p className="r-page-sub">
-            {displayStats.kpis.activeUsers ?? 0} {t('kpi.activeCustomers')} ·{' '}
-            {displayStats.kpis.responseRate ?? 0}% {t('kpi.replyRate')}
+            {displayStats.kpis.activeUsers ?? 0} {t('kpi.activeCustomers')}
+            {hasReplyRate ? ` · ${displayStats.kpis.responseRate}% ${t('kpi.replyRate')}` : ''}
           </p>
         ) : null}
       </div>
@@ -599,7 +615,7 @@ export default function DashboardPage() {
             },
             {
               label: t('kpi.replyRate'),
-              value: `${displayStats.kpis.responseRate ?? 0}%`,
+              value: hasReplyRate ? `${displayStats.kpis.responseRate}%` : '—',
               hint: t('kpi.replyRateHint'),
               icon: <BarChart3 size={17} aria-hidden="true" />,
             },

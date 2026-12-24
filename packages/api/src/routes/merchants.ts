@@ -9,6 +9,8 @@ import {
   aiDisclosureFor,
   buildBuiltInWelcome,
   getSupabaseServiceClient,
+  getWaWorkerConfig,
+  getWhatsAppConnection,
   logger,
   MESSAGE_LANGUAGES,
 } from '@recete/shared';
@@ -22,6 +24,7 @@ import { normalizeLangCode } from '../lib/multiLangRag/utils.js';
 import { buildProductKnowledgeHealthMap, summarizeMerchantKnowledgeHealth } from '../lib/knowledgeHealth.js';
 import { clearMerchantDataKeepMerchant, DataDeletionError } from '../lib/dataDeletion.js';
 import { mergePersonaSettings } from '../lib/personaSettings.js';
+import { getReplyStats } from '../lib/replyRate.js';
 
 const merchants = new Hono();
 
@@ -569,25 +572,11 @@ merchants.get('/me/stats', async (c) => {
       .select('id, name, raw_text, enriched_text')
       .eq('merchant_id', merchantId);
 
-    // Response Rate — counts only (this loaded every conversation with its full
-    // history). Answered = the history holds a second message.
-    const [{ count: totalConversationCount }, { count: answeredConversationCount }] = await Promise.all([
-      serviceClient
-        .from('conversations')
-        .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
-        .eq('users.merchant_id', merchantId),
-      serviceClient
-        .from('conversations')
-        .select('id, users!inner(merchant_id)', { count: 'exact', head: true })
-        .eq('users.merchant_id', merchantId)
-        .not('history->1', 'is', null),
+    // The setup step is about the linked number, not about past conversations.
+    const [replyStats, whatsappConnection] = await Promise.all([
+      getReplyStats(serviceClient, merchantId),
+      getWaWorkerConfig() ? getWhatsAppConnection(merchantId) : null,
     ]);
-
-    const totalConversations = totalConversationCount || 0;
-    const conversationsWithResponse = answeredConversationCount || 0;
-    const responseRate = totalConversations > 0
-      ? Math.round((conversationsWithResponse / totalConversations) * 100)
-      : 0;
 
     // Recent Orders (last 5)
     const { data: recentOrders } = await serviceClient
@@ -674,8 +663,10 @@ merchants.get('/me/stats', async (c) => {
         activeUsers: activeUsersCount || 0,
         messagesSent: messagesCount || 0,
         totalProducts: productsCount || 0,
-        responseRate,
+        responseRate: replyStats.rate,
+        contactedConversations: replyStats.contacted,
       },
+      whatsappConnected: whatsappConnection?.status === 'connected',
       knowledgeHealth,
       recentActivity: {
         orders: recentOrders || [],
