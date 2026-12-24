@@ -13,7 +13,7 @@
  */
 
 import { Worker } from 'bullmq';
-import { getRedisClient, getSupabaseServiceClient, logger, QUEUE_NAMES } from '@recete/shared';
+import { churnProbability, getRedisClient, getSupabaseServiceClient, logger, QUEUE_NAMES } from '@recete/shared';
 
 const connection = getRedisClient();
 
@@ -148,11 +148,6 @@ export const churnWorker = new Worker(
       if (users.length === 0) continue;
 
       for (const user of users) {
-        const rfm = (user.rfm_score as { recency?: number; frequency?: number } | null) || {
-          recency: 1,
-          frequency: 1,
-        };
-
         // Get recent conversation activity
         const recent = await supabase
           .from('conversations')
@@ -162,20 +157,18 @@ export const churnWorker = new Worker(
         throwOnError('Churn conversations', recent);
         const recentConvs = recent.count ?? 0;
 
-        // Simple logistic-style churn scoring
-        // Low recency + low frequency + no recent conversations = high churn
-        const recencyWeight = (5 - (rfm.recency || 1)) * 0.4; // Higher when recency is bad
-        const frequencyWeight = (5 - (rfm.frequency || 1)) * 0.3;
-        const engagementWeight = recentConvs > 0 ? 0 : 0.3;
-
-        const churnProbability = Math.min(Math.max(recencyWeight + frequencyWeight + engagementWeight, 0), 1);
+        const probability = churnProbability({
+          rfm: user.rfm_score as { recency?: number; frequency?: number } | null,
+          hasRecentConversation: recentConvs > 0,
+        });
+        if (probability === null) continue;
 
         throwOnError(
           'Churn update',
           await supabase
             .from('users')
             .update({
-              churn_probability: Math.round(churnProbability * 10000) / 10000,
+              churn_probability: probability,
               churn_scored_at: new Date().toISOString(),
             })
             .eq('id', user.id)

@@ -135,7 +135,7 @@ customers.get('/', async (c) => {
       try { if (u.phone) phoneDisplay = decryptPhone(u.phone); } catch { /* ignore decryption error */ }
       return {
         id: u.id,
-        name: u.name || 'İsimsiz',
+        name: u.name || '', // each screen has its own words for a missing name
         phone: phoneDisplay,
         consent: u.consent_status,
         segment: u.segment || 'new',
@@ -393,7 +393,7 @@ customers.get('/:id', async (c) => {
     const payload = {
       customer: {
         id: user.id,
-        name: user.name || 'İsimsiz',
+        name: user.name || '',
         phone: phoneDisplay,
         email: user.email,
         consent: user.consent_status,

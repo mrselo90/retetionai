@@ -84,6 +84,7 @@ export function CustomerContext({
     noOrders: string;
     fullProfile: string;
     churn: string;
+    unnamed: string;
   };
   segmentTone: (segment: string) => BadgeTone;
   segmentLabel: (segment: string) => string;
@@ -117,6 +118,7 @@ export function CustomerContext({
 
   if (!customer) return null;
 
+  const name = customer.name || labels.unnamed;
   const churnPercent = Math.round(customer.churnProbability * 100);
   const consent = consentLabel(customer.consent);
   const latestOrder = customer.orders?.[0];
@@ -124,9 +126,9 @@ export function CustomerContext({
   return (
     <aside className="r-context" aria-label={labels.fullProfile}>
       <div className="r-context-head">
-        <Avatar name={customer.name} solid size="xl" />
+        <Avatar name={name} solid size="xl" />
         <div style={{ fontSize: 'var(--r-text-md-plus)', fontWeight: 'var(--r-weight-semibold)', marginTop: 10 }}>
-          {customer.name}
+          {name}
         </div>
         <div style={{ fontSize: 'var(--r-text-sm)', color: 'var(--r-text-muted)', marginTop: 2 }}>
           {maskPhone(customer.phone)}

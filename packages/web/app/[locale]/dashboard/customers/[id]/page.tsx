@@ -47,6 +47,7 @@ interface CustomerDetail {
 
 export default function CustomerDetailPage() {
   const t = useTranslations('CustomerDetail');
+  const tc = useTranslations('Customers');
   const params = useParams();
   const router = useRouter();
   const customerId = params.id as string;
@@ -136,7 +137,7 @@ export default function CustomerDetailPage() {
           </span>
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="r-page-title">{customer.name}</h1>
+              <h1 className="r-page-title">{customer.name || tc('unnamed')}</h1>
               <Badge tone={SEGMENT_TONES[customer.segment] || 'neutral'}>
                 {t(`segment.${customer.segment}`) || customer.segment}
               </Badge>
