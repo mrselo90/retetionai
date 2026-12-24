@@ -323,7 +323,7 @@ export default function AnalyticsPage() {
             <MetricCard
               label="Conversations"
               value={data.analytics.totalConversations}
-              hint={`${data.analytics.resolvedConversations} with 2+ messages.`}
+              hint={`${data.analytics.resolvedConversations} resolved.`}
             />
           </MetricGrid>
 
