@@ -1,5 +1,7 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
+
 /**
  * InlineError — BFS 4.2.4 Persistent Error Messages
  *
@@ -18,6 +20,7 @@ interface InlineErrorProps {
 }
 
 export function InlineError({ message, onDismiss, className = '', fieldLevel = false }: InlineErrorProps) {
+    const t = useTranslations('Common');
     if (!message) return null;
 
     if (fieldLevel) {
@@ -41,7 +44,7 @@ export function InlineError({ message, onDismiss, className = '', fieldLevel = f
             <span className="flex-1">{message}</span>
             {onDismiss && (
                 <button
-                    aria-label="Dismiss error"
+                    aria-label={t('close')}
                     onClick={onDismiss}
                     className="rounded p-0.5 text-destructive hover:bg-destructive/10"
                 >

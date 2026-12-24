@@ -594,7 +594,7 @@ export default function ProductsPage() {
   };
 
   const saveCurrentView = async () => {
-    const name = await prompt({ title: t('savedViews.promptName'), confirmLabel: 'Save' });
+    const name = await prompt({ title: t('savedViews.promptName') });
     if (!name?.trim()) return;
     const id = `view-${Date.now()}`;
     const next: ProductsSavedView = {
@@ -930,7 +930,12 @@ export default function ProductsPage() {
                         style={{ padding: '0 8px' }}
                         onClick={async (e) => {
                           e.stopPropagation();
-                          const ok = await confirm({ title: t('card.deleteConfirm'), message: '', destructive: true, confirmLabel: 'Delete', cancelLabel: 'Cancel' });
+                          const ok = await confirm({
+                            title: t('card.deleteConfirm'),
+                            message: '',
+                            destructive: true,
+                            confirmLabel: t('card.delete'),
+                          });
                           if (ok) handleDeleteProduct(product.id);
                         }}
                         aria-label={t('card.deleteConfirm')}

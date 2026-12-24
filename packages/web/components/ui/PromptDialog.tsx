@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -24,11 +25,12 @@ export function PromptDialog({
   title,
   placeholder,
   defaultValue = '',
-  confirmLabel = 'Save',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   onCancel,
 }: PromptDialogProps) {
+  const t = useTranslations('Common');
   const [value, setValue] = useState(defaultValue);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -90,10 +92,10 @@ export function PromptDialog({
 
           <div className="flex justify-end gap-3">
             <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-              {cancelLabel}
+              {cancelLabel ?? t('cancel')}
             </Button>
             <Button type="submit" size="sm" disabled={!value.trim()}>
-              {confirmLabel}
+              {confirmLabel ?? t('save')}
             </Button>
           </div>
         </form>

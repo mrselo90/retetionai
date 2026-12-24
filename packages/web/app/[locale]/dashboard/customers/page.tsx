@@ -40,10 +40,10 @@ const SEGMENTS = ['all', 'champions', 'loyal', 'promising', 'at_risk', 'lost', '
 
 /**
  * The design's chips. A subset of SEGMENTS on purpose: seven pills would wrap to
- * two rows and bury the three that merchants act on. The full list stays
+ * two rows and bury the ones that merchants act on. The full list stays
  * reachable through the dropdown next to them.
  */
-const CHIP_SEGMENTS = ['all', 'loyal', 'new', 'at_risk'] as const;
+const CHIP_SEGMENTS = ['all', 'loyal', 'new', 'at_risk', 'lost'] as const;
 
 const PAGE_SIZE = 20;
 

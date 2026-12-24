@@ -53,12 +53,18 @@ function appendToken(template: string, token: string) {
   return /[\s\n]$/.test(template) ? `${template}${token}` : `${template} ${token}`;
 }
 
-function buildPreview(template: string, botName: string, fallbackSample: string) {
+function buildPreview(
+  template: string,
+  botName: string,
+  fallbackSample: string,
+  sample: { firstName: string; productNames: string; productList: string }
+) {
   const base = template.trim() || fallbackSample;
   return base
-    .replace(/\{\{\s*customer_first_name\s*\}\}/gi, 'Ayşe')
+    .replace(/\{\{\s*customer_first_name\s*\}\}/gi, sample.firstName)
     .replace(/\{\{\s*order_number\s*\}\}/gi, '1212')
-    .replace(/\{\{\s*product_names\s*\}\}/gi, 'A Serumu ve B Kremi')
+    .replace(/\{\{\s*product_names\s*\}\}/gi, sample.productNames)
+    .replace(/\{\{\s*product_list\s*\}\}/gi, sample.productList)
     .replace(/\{\{\s*product_count\s*\}\}/gi, '2')
     .replace(/\{\{\s*bot_name\s*\}\}/gi, botName.trim() || 'Recete');
 }
@@ -92,7 +98,12 @@ export default function SettingsPage() {
   const preview = buildPreview(
     whatsappWelcomeTemplate,
     botName,
-    t('botPersona.welcomeTemplatePlaceholder')
+    t('botPersona.welcomeTemplatePlaceholder'),
+    {
+      firstName: t('botPersona.previewSample.firstName'),
+      productNames: t('botPersona.previewSample.productNames'),
+      productList: t('botPersona.previewSample.productList'),
+    }
   );
 
   /**

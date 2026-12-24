@@ -31,7 +31,7 @@ export function WhatsAppConsentNotice() {
       <div style={{ flex: 1 }}>
         <p className="r-alert-title">{t('title')}</p>
         <p className="r-alert-body">{t('body')}</p>
-        <ul className="r-alert-body" style={{ margin: '4px 0 8px', paddingLeft: 18 }}>
+        <ul className="r-alert-body" style={{ margin: '4px 0 8px', paddingLeft: 18, listStyle: 'disc' }}>
           <li>{t('stepCheckout')}</li>
           <li>{t('stepPrivacy')}</li>
           <li>{t('stepOptOut')}</li>

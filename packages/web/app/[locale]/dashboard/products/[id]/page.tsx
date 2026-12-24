@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { PageFeedbackCard } from '@/components/ui/PageFeedbackCard';
 import { Badge, EmptyState } from '@/components/recete';
 import type { BadgeTone } from '@/components/recete';
@@ -65,8 +65,11 @@ function healthTone(score: number): BadgeTone {
   return 'danger';
 }
 
+const DATE_TIME_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
+
 export default function ProductDetailPage() {
   const t = useTranslations('ProductDetail');
+  const locale = useLocale();
   const params = useParams();
   const router = useRouter();
   const fieldPrefix = useId();
@@ -697,7 +700,7 @@ export default function ProductDetailPage() {
                 aria-label={t('scrapedContent')}
               />
               <p className="r-hint" style={{ marginTop: 8 }}>
-                {t('scrapedChars', { chars: editedRawText.length.toLocaleString('en-GB') })} •{' '}
+                {t('scrapedChars', { chars: editedRawText.length.toLocaleString(locale) })} •{' '}
                 {t('scrapedLines', { lines: editedRawText.split('\n').length })}
               </p>
             </div>
@@ -728,7 +731,7 @@ export default function ProductDetailPage() {
                 {t('metadata.created')}
               </p>
               <p style={{ margin: 0, fontWeight: 'var(--r-weight-semibold)' }}>
-                {new Date(product.created_at).toLocaleString('en-GB')}
+                {new Date(product.created_at).toLocaleString(locale, DATE_TIME_FORMAT)}
               </p>
             </div>
             <div>
@@ -736,7 +739,7 @@ export default function ProductDetailPage() {
                 {t('metadata.lastUpdated')}
               </p>
               <p style={{ margin: 0, fontWeight: 'var(--r-weight-semibold)' }}>
-                {new Date(product.updated_at).toLocaleString('en-GB')}
+                {new Date(product.updated_at).toLocaleString(locale, DATE_TIME_FORMAT)}
               </p>
             </div>
           </div>
