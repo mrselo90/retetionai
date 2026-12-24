@@ -192,3 +192,21 @@ describe('app/uninstalled', () => {
     expect(integrationWrites).toHaveLength(0);
   });
 });
+
+describe('app_subscriptions/update', () => {
+  const body = { app_subscription: { admin_graphql_api_id: 'gid://shopify/AppSubscription/77', status: 'ACTIVE', name: 'Growth' } };
+  const respond = (merchantError: unknown) => {
+    db.resolve = (call) =>
+      call.table === 'integrations' ? { data: [INTEGRATION], error: null } : { data: null, error: merchantError };
+  };
+
+  it('answers 200 once the plan is stored', async () => {
+    respond(null);
+    expect((await post('app_subscriptions/update', body)).status).toBe(200);
+  });
+
+  it('answers 500 when it could not be stored, so Shopify sends it again', async () => {
+    respond({ message: 'timeout' });
+    expect((await post('app_subscriptions/update', body)).status).toBe(500);
+  });
+});

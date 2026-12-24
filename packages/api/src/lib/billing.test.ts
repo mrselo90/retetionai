@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
     getMerchantSubscription,
+    isSubscriptionPaid,
     getPlanLimits,
     updateMerchantSubscription,
     isMerchantOnTrial,
@@ -44,6 +45,23 @@ describe('Billing Module', () => {
         };
 
         vi.mocked(getSupabaseServiceClient).mockReturnValue(mockSupabase);
+    });
+
+    describe('isSubscriptionPaid', () => {
+        it('is true only for an approved plan', async () => {
+            mockSupabase.maybeSingle = vi.fn()
+                .mockResolvedValueOnce({ data: { subscription_status: 'active' }, error: null })
+                .mockResolvedValueOnce({ data: { subscription_status: 'trial' }, error: null })
+                .mockResolvedValueOnce({ data: null, error: null });
+            expect(await isSubscriptionPaid(mockMerchantId)).toBe(true);
+            expect(await isSubscriptionPaid(mockMerchantId)).toBe(false);
+            expect(await isSubscriptionPaid(mockMerchantId)).toBe(false);
+        });
+
+        it('throws when the plan cannot be read, instead of saying unpaid', async () => {
+            mockSupabase.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: { message: 'timeout' } });
+            await expect(isSubscriptionPaid(mockMerchantId)).rejects.toThrow('timeout');
+        });
     });
 
     describe('getMerchantSubscription', () => {

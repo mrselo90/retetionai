@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideConsentUpdate, decisionForPhone, mapShopifyWhatsAppState } from './whatsappConsent.js';
+import { applyConsentDecision, decideConsentUpdate, decisionForPhone, mapShopifyWhatsAppState } from './whatsappConsent.js';
 
 describe('mapShopifyWhatsAppState', () => {
   it('maps Shopify consent states to the messaging gate', () => {
@@ -68,5 +68,25 @@ describe('decisionForPhone', () => {
     expect(decisionForPhone(consent, '+44 7700 900123').status).toBe('opt_in');
     expect(decisionForPhone(consent, '+447700900999').status).toBe('pending');
     expect(decisionForPhone(null, '+447700900123').status).toBe('pending');
+  });
+});
+
+describe('applyConsentDecision', () => {
+  const client = (read: unknown, write: unknown = { error: null }) => {
+    const b: any = { select: () => b, eq: () => b, maybeSingle: async () => read };
+    const w: any = { eq: () => w, then: (resolve: (value: unknown) => unknown) => resolve(write) };
+    b.update = () => w;
+    return { from: () => b } as any;
+  };
+  const optIn = { status: 'opt_in', source: 'shopify', updatedAt: '2026-12-01T00:00:00Z' } as const;
+
+  it('throws when the stored consent cannot be read, so a STOP is not overwritten', async () => {
+    const broken = client({ data: null, error: { message: 'timeout' } });
+    await expect(applyConsentDecision(broken, 'u1', 'm1', optIn)).rejects.toThrow('timeout');
+  });
+
+  it('throws when the decision cannot be stored, so Shopify sends it again', async () => {
+    const broken = client({ data: null, error: null }, { error: { message: 'timeout' } });
+    await expect(applyConsentDecision(broken, 'u1', 'm1', { ...optIn, status: 'opt_out' })).rejects.toThrow('timeout');
   });
 });

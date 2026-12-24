@@ -174,8 +174,14 @@ export async function isMerchantOnTrial(merchantId: string): Promise<boolean> {
  * (Shopify reports a subscription in its trial days as ACTIVE too).
  */
 export async function isSubscriptionPaid(merchantId: string): Promise<boolean> {
-  const subscription = await getMerchantSubscription(merchantId);
-  return subscription?.status === 'active';
+  const { data, error } = await getSupabaseServiceClient()
+    .from('merchants')
+    .select('subscription_status')
+    .eq('id', merchantId)
+    .maybeSingle();
+  // Not "unpaid": a customer's message would be dropped as from an unpaid store.
+  if (error) throw new Error(`Failed to read the store's plan: ${error.message}`);
+  return (data as { subscription_status?: string } | null)?.subscription_status === 'active';
 }
 
 export async function isSubscriptionActive(merchantId: string): Promise<boolean> {

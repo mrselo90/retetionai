@@ -24,3 +24,4 @@ export * from './merchantSendWindow.js';
 export * from './funnelEvents.js';
 export * from './eventRetry.js';
 export * from './churnScore.js';
+export * from './conversationThread.js';

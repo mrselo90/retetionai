@@ -17,6 +17,7 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -30,7 +31,7 @@ import (
 //	GET  /health
 //	POST /connect     {merchantId}                    begin pairing / restore
 //	GET  /status      ?merchantId=
-//	POST /send        {merchantId, to, body, humanize} -> {id}
+//	POST /send        {merchantId, to, body, humanize, dedupeKey?} -> {id}
 //	POST /disconnect  {merchantId}
 //	POST /media       {merchantId, media}               -> {mimeType, data}
 //
@@ -210,6 +211,8 @@ func main() {
 			// person and count against the daily cap. A merchant's own typed
 			// reply from the dashboard does neither.
 			Humanize bool `json:"humanize"`
+			// The same for every try of one message (stableMessageID).
+			DedupeKey string `json:"dedupeKey"`
 		}
 		if err := decode(r, &body); err != nil ||
 			!merchantIDShape.MatchString(body.MerchantID) || body.To == "" || strings.TrimSpace(body.Body) == "" {
@@ -258,11 +261,12 @@ func main() {
 			}
 		}
 
+		extra := whatsmeow.SendRequestExtra{ID: stableMessageID(body.MerchantID, body.DedupeKey)}
 		var msgID string
 		if body.Humanize {
-			msgID, err = sess.sendHumanized(ctx, jid, body.Body)
+			msgID, err = sess.sendHumanized(ctx, jid, body.Body, extra)
 		} else {
-			resp, sendErr := sess.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: &body.Body})
+			resp, sendErr := sess.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: &body.Body}, extra)
 			msgID, err = resp.ID, sendErr
 		}
 		if err != nil {

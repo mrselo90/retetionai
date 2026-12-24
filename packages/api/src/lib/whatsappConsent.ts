@@ -225,25 +225,30 @@ export async function shopifyConsentForOrder(input: {
   }
 }
 
-/** Apply a decision to one user row if decideConsentUpdate() says so. */
+/**
+ * Apply a decision to one user row if decideConsentUpdate() says so. Throws on
+ * a database error: read as "nothing stored", an old Shopify opt-in would
+ * overwrite a STOP, and an unsubscribe would be acknowledged but never kept.
+ */
 export async function applyConsentDecision(
   client: ServiceClient,
   userId: string,
   merchantId: string,
   decision: ConsentDecision
 ): Promise<{ changed: boolean; status: string | null }> {
-  const { data: current } = await client
+  const { data: current, error: readError } = await client
     .from('users')
     .select('consent_status, consent_source, consent_updated_at')
     .eq('id', userId)
     .eq('merchant_id', merchantId)
     .maybeSingle();
+  if (readError) throw new Error(`Could not read stored consent: ${readError.message}`);
   const patch = decideConsentUpdate(current ?? null, decision);
   if (!patch) return { changed: false, status: current?.consent_status ?? null };
   const { error } = await client.from('users').update(patch).eq('id', userId).eq('merchant_id', merchantId);
   if (error) {
     logger.error({ error, userId, merchantId }, '[consent] Could not store consent decision');
-    return { changed: false, status: current?.consent_status ?? null };
+    throw new Error(`Could not store consent decision: ${error.message}`);
   }
   if (patch.consent_status === 'opt_out') {
     await client.from('scheduled_tasks').update({ status: 'cancelled' }).eq('user_id', userId).eq('status', 'pending');
@@ -264,11 +269,12 @@ export async function syncShopifyWhatsAppConsent(input: {
 }): Promise<{ users: number; changed: number }> {
   const client = getSupabaseServiceClient();
   const numericId = input.shopifyCustomerId.replace(/^gid:\/\/shopify\/Customer\//, '');
-  const { data: users } = await client
+  const { data: users, error: usersError } = await client
     .from('users')
     .select('id, phone')
     .eq('merchant_id', input.merchantId)
     .eq('shopify_customer_id', numericId);
+  if (usersError) throw new Error(`Could not read the customer: ${usersError.message}`);
   if (!users?.length) return { users: 0, changed: 0 };
 
   const consent = await fetchShopifyWhatsAppConsent(input.shop, input.accessToken, numericId);

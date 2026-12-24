@@ -18,7 +18,14 @@ function chain(table: string) {
     return { data: null, error: null };
   };
   c.maybeSingle = async () => ({ data: null, error: null });
-  c.then = (resolve: (value: unknown) => unknown) => resolve({ data: null, error: null });
+  c.then = (resolve: (value: unknown) => unknown) =>
+    resolve({
+      data:
+        table === 'conversations' && state.conversationStatus === 'human'
+          ? [{ id: 'c1', escalation_reason: null, updated_at: null }]
+          : null,
+      error: null,
+    });
   return c;
 }
 

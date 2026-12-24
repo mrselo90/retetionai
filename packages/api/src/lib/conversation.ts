@@ -3,7 +3,7 @@
  * Handle conversation state and history
  */
 
-import { getSupabaseServiceClient } from '@recete/shared';
+import { getOrCreateConversationThread, getSupabaseServiceClient } from '@recete/shared';
 import { decryptPhone } from './encryption.js';
 import { normalizePhone } from './events.js';
 import { normalizeAndHashPhone } from './phoneLookup.js';
@@ -92,7 +92,9 @@ async function findUserByDecryptScan(
     .eq('merchant_id', merchantId)
     .limit(5000);
 
-  if (error || !users || users.length === 0) return null;
+  // Not "nobody by that number": the caller would drop a customer's message.
+  if (error) throw new Error(`Failed to look up customer by phone: ${error.message}`);
+  if (!users || users.length === 0) return null;
 
   for (const user of users as Array<{ id: string; name?: string | null; phone: string; phone_lookup_hash?: string | null }>) {
     try {
@@ -121,7 +123,8 @@ async function findUserByDecryptScan(
 }
 
 /**
- * Find user by phone number
+ * Find user by phone number. Null means no such customer; a failed lookup
+ * throws, so the caller retries instead of dropping the message.
  */
 export async function findUserByPhone(
   phone: string,
@@ -152,7 +155,7 @@ export async function findUserByPhone(
     if ((error as any)?.code === '42703') {
       return findUserByDecryptScan(merchantId, normalizedPhone, phoneLookupHash);
     }
-    return null;
+    throw new Error(`Failed to look up customer by phone: ${error.message}`);
   }
 
   if (userByHash) {
@@ -168,56 +171,14 @@ export async function findUserByPhone(
 }
 
 /**
- * Get or create conversation
+ * Get or create the customer's conversation about an order (or about none).
  */
 export async function getOrCreateConversation(
   userId: string,
-  orderId?: string,
-  merchantId?: string
+  orderId: string | undefined,
+  merchantId: string
 ): Promise<string> {
-  const serviceClient = getSupabaseServiceClient();
-
-  // Try to find existing conversation
-  let query = serviceClient
-    .from('conversations')
-    .select('id')
-    .eq('user_id', userId);
-
-  if (orderId) {
-    query = query.eq('order_id', orderId);
-  } else {
-    query = query.is('order_id', null);
-  }
-
-  // Add merchant isolation if merchantId is provided
-  if (merchantId) {
-    query = query.eq('merchant_id', merchantId);
-  }
-
-  const { data: existing } = await query.single();
-
-  if (existing) {
-    return existing.id;
-  }
-
-  // Create new conversation
-  const { data: newConversation, error } = await serviceClient
-    .from('conversations')
-    .insert({
-      user_id: userId,
-      order_id: orderId || null,
-      merchant_id: merchantId || null,
-      history: [],
-      current_state: null,
-    })
-    .select('id')
-    .single();
-
-  if (error || !newConversation) {
-    throw new Error(`Failed to create conversation: ${error?.message}`);
-  }
-
-  return newConversation.id;
+  return getOrCreateConversationThread(getSupabaseServiceClient(), { userId, orderId, merchantId });
 }
 
 /**

@@ -156,7 +156,7 @@ test.post('/whatsapp', async (c) => {
     }
 
     // Get or create conversation
-    const conversationId = await getOrCreateConversation(user.userId);
+    const conversationId = await getOrCreateConversation(user.userId, undefined, merchantId);
 
     // Add user message
     await addMessageToConversation(conversationId, 'user', message);

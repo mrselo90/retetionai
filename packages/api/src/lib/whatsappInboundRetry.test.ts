@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   outbound: [] as Array<Record<string, unknown>>,
   inboundUpdates: [] as Array<Record<string, unknown>>,
+  conversationUpdates: [] as Array<Record<string, unknown>>,
+  humanThreads: [] as Array<Record<string, unknown>>,
 }));
 
 function chain(table: string) {
@@ -17,6 +19,7 @@ function chain(table: string) {
   }
   c.update = (patch: Record<string, unknown>) => {
     if (table === 'whatsapp_inbound_events') state.inboundUpdates.push(patch);
+    if (table === 'conversations') state.conversationUpdates.push(patch);
     return c;
   };
   c.single = async () => {
@@ -26,7 +29,10 @@ function chain(table: string) {
   };
   c.maybeSingle = async () => ({ data: null, error: null });
   c.then = (resolve: (value: unknown) => unknown) =>
-    resolve(table === 'whatsapp_outbound_events' ? { data: state.outbound, error: null } : { data: null, error: null });
+    resolve({
+      data: table === 'whatsapp_outbound_events' ? state.outbound : table === 'conversations' ? state.humanThreads : null,
+      error: null,
+    });
   return c;
 }
 
@@ -64,11 +70,12 @@ vi.mock('./customerOptOut.js', async (importOriginal) => ({
 
 import { generateAIResponse } from './aiAgent.js';
 import { addMessageToConversation, getConversationHistory } from './conversation.js';
+import { recordCustomerOptOut } from './customerOptOut.js';
 import { getEffectiveWhatsAppCredentials } from './whatsapp.js';
 import { sendTrackedWhatsAppMessage } from './whatsappOutbox.js';
 import { processWhatsAppInboundEvent } from './whatsappInboundProcessor.js';
 
-function inbound(attempts: number) {
+function inbound(attempts: number, message: Record<string, unknown> = {}) {
   state.row = {
     id: 'in1',
     merchant_id: 'm1',
@@ -78,6 +85,7 @@ function inbound(attempts: number) {
     message_text: 'How do I use the serum?',
     status: 'failed',
     attempts,
+    ...message,
   };
 }
 
@@ -85,6 +93,9 @@ describe('inbound retries', () => {
   beforeEach(() => {
     state.outbound = [];
     state.inboundUpdates = [];
+    state.conversationUpdates = [];
+    state.humanThreads = [];
+    vi.mocked(recordCustomerOptOut).mockReset();
     vi.mocked(generateAIResponse).mockReset();
     vi.mocked(addMessageToConversation).mockReset();
     vi.mocked(getConversationHistory).mockReset().mockResolvedValue([]);
@@ -146,4 +157,89 @@ describe('inbound retries', () => {
     expect(addMessageToConversation).not.toHaveBeenCalledWith('c1', 'user', expect.anything());
     expect(addMessageToConversation).toHaveBeenCalledWith('c1', 'assistant', 'Two drops.');
   });
+});
+
+const question = { intent: 'question', response: 'Two drops.' };
+const takenOver = (reason: string) => [
+  { id: 'c1', escalation_reason: reason, updated_at: new Date().toISOString() },
+];
+
+describe('while the WhatsApp line is down', () => {
+  beforeEach(() => {
+    vi.mocked(getEffectiveWhatsAppCredentials).mockReset().mockResolvedValue(null);
+  });
+
+  it('still stores the message and the STOP, and leaves the event for the sweep', async () => {
+    inbound(0, { message_text: 'STOP' });
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'failed_missing_credentials', retry: true });
+    expect(addMessageToConversation).toHaveBeenCalledWith('c1', 'user', 'STOP');
+    expect(recordCustomerOptOut).toHaveBeenCalledTimes(1);
+    expect(state.inboundUpdates.at(-1)).toMatchObject({ status: 'failed', processed_at: null });
+  });
+});
+
+describe('failures', () => {
+  beforeEach(() => {
+    vi.mocked(getEffectiveWhatsAppCredentials).mockReset().mockResolvedValue({ provider: 'whatsmeow' } as never);
+  });
+
+  it('retries when the STOP could not be stored', async () => {
+    inbound(0, { message_text: 'STOP' });
+    vi.mocked(recordCustomerOptOut).mockRejectedValueOnce(new Error('timeout'));
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'failed_unhandled', retry: true });
+  });
+
+  it('closes an event that can never be answered, so the sweep leaves it alone', async () => {
+    inbound(0);
+    vi.mocked(generateAIResponse).mockResolvedValue(question as never);
+    vi.mocked(sendTrackedWhatsAppMessage).mockResolvedValue({ success: false, error: 'not_on_whatsapp', retryable: false } as never);
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'failed_ai_send', retry: false });
+    expect(state.inboundUpdates.at(-1)).toMatchObject({ status: 'failed', processed_at: expect.any(String) });
+  });
+});
+
+describe('a person taking over', () => {
+  beforeEach(() => {
+    state.humanThreads = [];
+    vi.mocked(sendTrackedWhatsAppMessage).mockReset().mockResolvedValue({ success: true } as never);
+    vi.mocked(getEffectiveWhatsAppCredentials).mockReset().mockResolvedValue({ provider: 'whatsmeow' } as never);
+  });
+
+  it('holds back an answer that was being written meanwhile', async () => {
+    inbound(0);
+    vi.mocked(generateAIResponse).mockImplementation(async () => {
+      state.humanThreads = takenOver('merchant_reply');
+      return question as never;
+    });
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'processed_merchant_took_over' });
+    expect(sendTrackedWhatsAppMessage).not.toHaveBeenCalled();
+  });
+
+  it("still sends the assistant's own hand-over message", async () => {
+    inbound(0);
+    vi.mocked(generateAIResponse).mockImplementation(async () => {
+      state.humanThreads = takenOver('medical_advice');
+      return { ...question, requiresHuman: true } as never;
+    });
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'processed_ai_sent' });
+    expect(sendTrackedWhatsAppMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("in another order's thread also counts, and this thread waits for the team", async () => {
+    inbound(0);
+    state.conversationUpdates = [];
+    vi.mocked(generateAIResponse).mockReset();
+    state.humanThreads = [{ ...takenOver('merchant_reply')[0], id: 'older-order' }];
+    expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'processed_human_mode_no_ai' });
+    expect(generateAIResponse).not.toHaveBeenCalled();
+    expect(state.conversationUpdates).toContainEqual(expect.objectContaining({ conversation_status: 'human' }));
+  });
+});
+
+it('keeps a photo in the conversation on a plan without AI vision', async () => {
+  vi.mocked(addMessageToConversation).mockReset();
+  state.humanThreads = [];
+  inbound(0, { message_type: 'image', message_text: 'Is this right?' });
+  expect(await processWhatsAppInboundEvent('in1')).toEqual({ result: 'ignored_image_plan_blocked' });
+  expect(addMessageToConversation).toHaveBeenCalledWith('c1', 'user', '[Customer image] Is this right?');
 });

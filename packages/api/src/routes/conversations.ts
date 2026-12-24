@@ -517,6 +517,9 @@ conversations.put('/:id/status', async (c) => {
 
     if (status === 'human') {
       updateData.escalated_at = new Date().toISOString();
+      // Tells the merchant's takeover from the assistant's own hand-over
+      // (lib/humanTakeover.ts).
+      updateData.escalation_reason = 'merchant_takeover';
     }
 
     if (status === 'ai' || status === 'resolved') {

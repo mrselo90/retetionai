@@ -6,7 +6,7 @@
 import { getSupabaseServiceClient, logger } from '@recete/shared';
 import { decryptPhone, encryptPhone } from './encryption.js';
 import type { NormalizedEvent } from './events.js';
-import { generateIdempotencyKey, normalizePhone } from './events.js';
+import { eventIdempotencyKey, normalizePhone } from './events.js';
 import {
   cancelOrderMessages,
   MessageEnqueueError,
@@ -26,6 +26,9 @@ import {
   type ConsentDecision,
 } from './whatsappConsent.js';
 
+/** Until the day-3 check-in the usage guide is still timely. */
+const IMPORT_WELCOME_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
 /**
  * Process normalized event and upsert order/user
  */
@@ -43,12 +46,7 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
   // Direct/manual callers may bypass the webhook ingestion path that persists external_events.
   // Shadow-write the normalized event so order-scoped product context (RAG) can resolve items later.
   try {
-    const idempotencyKey = generateIdempotencyKey(
-      event.source,
-      event.event_type,
-      event.external_order_id,
-      event.occurred_at
-    );
+    const idempotencyKey = eventIdempotencyKey(event);
 
     const { error: shadowInsertError } = await serviceClient.from('external_events').insert({
       merchant_id: event.merchant_id,
@@ -315,8 +313,14 @@ export async function processNormalizedEvent(event: NormalizedEvent): Promise<{
     const mayMessage = isTest
       ? user?.consent_status !== 'opt_out'
       : user?.consent_status === 'opt_in';
-    if (mayMessage) {
-      const deliveredAt = new Date(event.order.delivered_at);
+    const deliveredAt = new Date(event.order.delivered_at);
+    // An import can bring a store's whole history. Its old check-ins are skipped
+    // as backdated; a guide for a parcel from months ago must not go out either.
+    const tooOldToWelcome =
+      event.source === 'manual' && Date.now() - deliveredAt.getTime() > IMPORT_WELCOME_MAX_AGE_MS;
+    if (mayMessage && tooOldToWelcome) {
+      logger.info({ orderId }, 'Imported order was delivered too long ago; no messages scheduled');
+    } else if (mayMessage) {
       // A test shows the welcome message only, not check-ins two weeks later.
       if (!isTest) {
         const { failed } = await scheduleOrderMessages(orderId, event.merchant_id, deliveredAt);
