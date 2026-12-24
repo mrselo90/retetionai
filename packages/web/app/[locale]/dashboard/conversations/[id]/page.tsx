@@ -480,6 +480,7 @@ export default function ConversationThreadPage() {
           noOrders: t('context.noOrders'),
           fullProfile: t('context.fullProfile'),
           churn: t('context.churn'),
+          unnamed: tc('unnamed'),
         }}
         segmentTone={(segment) => SEGMENT_TONE[segment] ?? 'neutral'}
         segmentLabel={(segment) => (SEGMENT_TONE[segment] ? tc(`segment.${segment}`) : segment)}

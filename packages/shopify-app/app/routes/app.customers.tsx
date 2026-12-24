@@ -2,6 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from 'react-router';
 import { useLoaderData } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { authenticateEmbeddedAdmin } from '../lib/embeddedAuth.server';
+import { countLabel } from '../lib/countLabel';
 import { segmentLabel } from '../lib/customerSegment';
 import { shellSetupProgress, useAppBootstrapData } from './app';
 import {
@@ -400,8 +401,8 @@ export default function CustomersPage() {
                 {highRiskCustomers.map((customer) => (
                   <ActionCard
                     key={customer.id}
-                    title={customer.name}
-                    description={`${customer.phone} · ${customer.orderCount} orders · ${(customer.churnProbability || 0).toFixed(2)} churn risk`}
+                    title={customer.name || 'Unnamed customer'}
+                    description={`${customer.phone} · ${countLabel(customer.orderCount, 'order')} · ${Math.round((customer.churnProbability || 0) * 100)}% churn risk`}
                     badge={{ label: 'High risk', tone: 'critical' }}
                     action={{
                       content: 'Review buyer thread',
@@ -427,8 +428,8 @@ export default function CustomersPage() {
               {sortedCustomers.map((customer) => (
                 <ActionCard
                   key={customer.id}
-                  title={customer.name}
-                  description={`${customer.phone} · ${customer.orderCount} orders · ${customer.conversationCount} conversations · Segment: ${segmentLabel(customer.segment)}`}
+                  title={customer.name || 'Unnamed customer'}
+                  description={`${customer.phone} · ${countLabel(customer.orderCount, 'order')} · ${countLabel(customer.conversationCount, 'conversation')} · Segment: ${segmentLabel(customer.segment)}`}
                   badge={
                     (customer.churnProbability || 0) >= 0.6
                       ? { label: 'High risk', tone: 'critical' }
