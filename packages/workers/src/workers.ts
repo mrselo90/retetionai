@@ -12,6 +12,7 @@ import {
   getSupabaseServiceClient,
   pickMessageLanguage,
   orderMessageSkipReason,
+  shopifyOrderReturnState,
   buildBuiltInWelcome,
   SCHEDULED_MESSAGE_TEMPLATES,
   type MessageLanguage,
@@ -400,9 +401,15 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
       }
 
       // A cancelled or returned order, or a cancelled task, gets no more messages.
+      let orderName: string | null = null;
       if (orderId) {
         const [{ data: order, error: orderError }, { data: task, error: taskError }] = await Promise.all([
-          serviceClient.from('orders').select('status').eq('id', orderId).eq('merchant_id', merchantId).maybeSingle(),
+          serviceClient
+            .from('orders')
+            .select('status, external_order_id')
+            .eq('id', orderId)
+            .eq('merchant_id', merchantId)
+            .maybeSingle(),
           serviceClient
             .from('scheduled_tasks')
             .select('status')
@@ -416,6 +423,7 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
         if (orderError || taskError) {
           throw new Error(`Could not check the order before sending: ${(orderError || taskError)!.message}`);
         }
+        orderName = (order as { external_order_id?: string } | null)?.external_order_id ?? null;
         // Already sent (or settled) by an earlier job for this task: a
         // re-added job must never send it again.
         const taskStatus = (task as { status?: string } | null)?.status;
@@ -473,6 +481,27 @@ export const scheduledMessagesWorker = new Worker<ScheduledMessageJobData>(
           throw new DelayedError();
         }
         throw new Error('WhatsApp credentials not configured');
+      }
+
+      // Refunded or sent back in Shopify: asked last, so it is as fresh as can be.
+      if (orderId && orderName && !job.data.isTest && !isTestOrderId(orderName)) {
+        const returnState = await shopifyOrderReturnState(merchantId, orderName);
+        if (returnState) {
+          logger.info({ merchantId, orderId, jobId: job.id, type, returnState }, '[Scheduled Message] Skipping');
+          await markTaskSkipped(serviceClient, { userId, orderId, type }, returnState);
+          // An open return says nothing final about the order yet.
+          if (returnState !== 'return_open') {
+            const { error: statusError } = await serviceClient
+              .from('orders')
+              .update({ status: returnState === 'order_cancelled' ? 'cancelled' : 'returned' })
+              .eq('id', orderId)
+              .eq('merchant_id', merchantId);
+            if (statusError) {
+              logger.warn({ statusError, orderId }, '[Scheduled Message] Could not store the order as returned');
+            }
+          }
+          return { skipped: true, reason: returnState };
+        }
       }
 
       // Generate message if template not provided

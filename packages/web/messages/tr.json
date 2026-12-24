@@ -1700,7 +1700,7 @@
           },
           {
             "q": "Sipariş iptal edilir veya parası iade edilirse ne olur?",
-            "a": "Siparişi Shopify'da iptal ederseniz bekleyen mesajları da iptal edilir. Tek başına para iadesi veya ürün iadesi mesajları şimdilik durdurmaz."
+            "a": "Bekleyen mesajları gönderilmez. Recete her mesajdan hemen önce siparişi Shopify'da kontrol eder: iptal edilen, parasının veya ürünlerinin tamamı iade edilen siparişe artık mesaj gitmez; süren bir iade varsa o an sırası gelen mesaj gönderilmez. Kısmi para iadesi mesajları durdurmaz."
           }
         ]
       },
