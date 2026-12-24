@@ -6,11 +6,11 @@
  * Titles and descriptions live in messages under Dashboard.home.setup.steps.
  */
 
-export type SetupStepId = 'connectShopify' | 'addProduct' | 'sendFirstWhatsApp';
+export type SetupStepId = 'connectShopify' | 'addProduct' | 'linkWhatsApp';
 
 export type SetupStats = {
-  kpis?: { totalProducts?: number; messagesSent?: number };
-  recentActivity?: { conversations?: unknown[] };
+  kpis?: { totalProducts?: number };
+  whatsappConnected?: boolean;
   alerts?: Array<{ type: string }>;
 };
 
@@ -26,16 +26,14 @@ export function computeSetupSteps(stats: SetupStats): SetupStep[] {
     (a) => a.type === 'no_integration' || a.type === 'integration_error'
   );
   const hasProducts = (stats.kpis?.totalProducts ?? 0) > 0;
-  const hasConversationActivity =
-    (stats.kpis?.messagesSent ?? 0) > 0 || (stats.recentActivity?.conversations?.length ?? 0) > 0;
 
   return [
     { id: 'connectShopify', completed: !hasIntegrationIssue, actionUrl: '/dashboard/integrations' },
     { id: 'addProduct', completed: hasProducts, actionUrl: '/dashboard/products' },
     {
-      id: 'sendFirstWhatsApp',
-      completed: hasConversationActivity,
-      // The number is linked on Integrations; nothing is sent without it.
+      id: 'linkWhatsApp',
+      // The linked number itself: old conversations do not mean one is linked now.
+      completed: stats.whatsappConnected === true,
       actionUrl: '/dashboard/integrations',
     },
   ];

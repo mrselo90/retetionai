@@ -82,9 +82,9 @@
             "description": "Add product instructions so the AI can answer customer questions correctly.",
             "action": "Add Product"
           },
-          "sendFirstWhatsApp": {
-            "title": "Link WhatsApp and start messaging",
-            "description": "Link your store's WhatsApp number on Integrations. Your first customer conversation completes this step.",
+          "linkWhatsApp": {
+            "title": "Link WhatsApp",
+            "description": "Link your store's WhatsApp number on Integrations. No message can be sent without it.",
             "action": "Open integrations"
           }
         }
@@ -137,7 +137,7 @@
         "whatsappMessagesHint": "Automatic, this month (replies not counted)",
         "whatsappMessagesDetail": "Total outbound messages from your bot/team.",
         "replyRate": "Customer Reply Rate",
-        "replyRateHint": "Conversation engagement",
+        "replyRateHint": "Of customers messaged first",
         "replyRateDetail": "Share of customers who replied to messages."
       },
       "recentOrders": {

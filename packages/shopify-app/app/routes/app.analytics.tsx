@@ -114,9 +114,10 @@ export default function AnalyticsPage() {
           ? { content: 'Connect WhatsApp', url: '/app/integrations' }
           : { content: 'Open conversations', url: '/app/conversations' };
 
+  const contactedConversations = data.analytics.contactedConversations ?? 0;
   const status = analyticsStatus({
     whatsappDown,
-    totalConversations: data.analytics.totalConversations,
+    contactedConversations,
     responseRate: data.metrics.responseRate,
   });
 
@@ -344,10 +345,12 @@ export default function AnalyticsPage() {
         isPro ? (
           <SectionCard
             title="Advanced interpretation"
-            subtitle="How many conversations got a reply, to decide whether to adjust settings or products."
+            subtitle="How many customers replied after Recete messaged them, to decide whether to adjust settings or products."
             badge={
               <StatusBadge status={data.metrics.responseRate >= 25 ? 'active' : 'pending'}>
-                {`${data.metrics.responseRate}% response`}
+                {contactedConversations > 0
+                  ? `${data.metrics.responseRate}% replied`
+                  : 'No reply rate yet'}
               </StatusBadge>
             }
           >

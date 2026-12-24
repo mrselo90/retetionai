@@ -138,7 +138,8 @@ export default function DashboardPage() {
   const aiCount = conversations.filter((c) => c.conversationStatus === 'ai').length;
   const resolvedCount = conversations.filter((c) => c.conversationStatus === 'resolved').length;
 
-  const responseValue = data.metrics.responseRate > 0 ? `${data.metrics.responseRate}%` : '—';
+  const hasReplyRate = (data.analytics.contactedConversations ?? 0) > 0;
+  const responseValue = hasReplyRate ? `${data.metrics.responseRate}%` : '—';
 
   if (!setupComplete) {
     // One call to action on this page: the setup banner above it already says
@@ -207,11 +208,7 @@ export default function DashboardPage() {
         <MetricCard
           label="Reply rate"
           value={responseValue}
-          hint={
-            data.metrics.responseRate > 0
-              ? 'Replies vs. total buyer threads.'
-              : 'Not available yet.'
-          }
+          hint={hasReplyRate ? 'Of customers Recete messaged first.' : 'Not available yet.'}
         />
         <MetricCard
           label="Conversations"
