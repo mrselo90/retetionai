@@ -1188,7 +1188,12 @@
     "statusResolved": "Çözüldü",
     "statusAi": "Yapay zekâ",
     "feedbackNps": "NPS",
-    "feedbackReview": "Değerlendirme isteği"
+    "feedbackReview": "Değerlendirme isteği",
+    "metricOrders": "Sipariş",
+    "metricConversations": "Konuşma",
+    "metricSentiment": "Ort. duygu puanı",
+    "messages": "{count} mesaj",
+    "feedback": "Geri bildirim"
   },
   "ConversationDetail": {
     "context": {
@@ -1244,7 +1249,7 @@
     "placeholderReply": "Müşteriye mesaj yazın...",
     "send": "Gönderin",
     "sending": "Gönderiliyor…",
-    "humanModeNote": "İnsan modu etkin. Mesaj göndermek insana geçiş yapar.",
+    "takeOverNote": "Yapay zekâ yanıtlıyor. Mesaj gönderirseniz durur ve konuşmayı siz devralırsınız.",
     "startAi": "Yapay zekâyı başlatın",
     "stopAi": "Yapay zekâyı durdurun",
     "resolved": "Çözüldü",
@@ -1757,5 +1762,28 @@
     "gdprLink": "WhatsApp ve GDPR kontrol listesi",
     "privacyLink": "Gizlilik Politikası",
     "homeLink": "Ana sayfaya dön"
+  },
+  "Status": {
+    "order": {
+      "created": "Oluşturuldu",
+      "shipped": "Kargoda",
+      "delivered": "Teslim edildi",
+      "cancelled": "İptal edildi",
+      "returned": "İade edildi"
+    },
+    "consent": {
+      "pending": "Bekliyor",
+      "opt_in": "İzin verdi",
+      "opt_out": "İzni geri çekti"
+    },
+    "conversation": {
+      "active": "Etkin"
+    },
+    "feedback": {
+      "pending": "Bekliyor",
+      "sent": "Gönderildi",
+      "completed": "Tamamlandı",
+      "skipped": "Atlandı"
+    }
   }
 }

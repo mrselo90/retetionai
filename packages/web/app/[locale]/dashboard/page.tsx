@@ -20,6 +20,7 @@ import {
 import { useTranslations, useLocale } from 'next-intl';
 import { Badge, Button, EmptyState } from '@/components/recete';
 import type { BadgeTone } from '@/components/recete';
+import { useStatusLabel } from '@/lib/useStatusLabel';
 import { computeSetupSteps } from '@/lib/setupSteps';
 
 interface Merchant {
@@ -125,6 +126,7 @@ function healthTone(score: number): BadgeTone {
 
 export default function DashboardPage() {
   const t = useTranslations('Dashboard.home');
+  const statusLabel = useStatusLabel();
   const locale = useLocale();
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -636,7 +638,7 @@ export default function DashboardPage() {
                       {formatDateTime(order.created_at)}
                     </p>
                   </div>
-                  <Badge tone={statusTone(order.status)}>{order.status}</Badge>
+                  <Badge tone={statusTone(order.status)}>{statusLabel('order', order.status)}</Badge>
                 </div>
               ))}
             </div>
@@ -692,7 +694,7 @@ export default function DashboardPage() {
                       })}
                     </p>
                   </div>
-                  <Badge tone={statusTone(conv.status)}>{conv.status}</Badge>
+                  <Badge tone={statusTone(conv.status)}>{statusLabel('conversation', conv.status)}</Badge>
                 </Link>
               ))}
             </div>

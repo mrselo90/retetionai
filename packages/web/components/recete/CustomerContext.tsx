@@ -71,6 +71,7 @@ export function maskPhone(phone: string): string {
 export function CustomerContext({
   userId,
   labels,
+  orderStatusLabel,
   segmentTone,
   segmentLabel,
   consentLabel,
@@ -86,6 +87,7 @@ export function CustomerContext({
     churn: string;
     unnamed: string;
   };
+  orderStatusLabel: (status: string) => string;
   segmentTone: (segment: string) => BadgeTone;
   segmentLabel: (segment: string) => string;
   /** Rendered next to the masked number when the customer has opted in. */
@@ -165,7 +167,7 @@ export function CustomerContext({
             {/* The design shows this green, but it was showing "delivered". A
                 cancelled or returned order must not read as good news. */}
             <span style={{ color: orderStatusColour(latestOrder.status), fontWeight: 'var(--r-weight-semibold)' }}>
-              {latestOrder.status}
+              {orderStatusLabel(latestOrder.status)}
             </span>
           </div>
         </div>

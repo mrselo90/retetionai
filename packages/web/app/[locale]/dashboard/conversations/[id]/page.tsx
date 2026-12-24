@@ -32,6 +32,7 @@ import type { BadgeTone } from '@/components/recete';
 import { MessageThread } from '@/components/recete/MessageThread';
 import type { MessageRole, ThreadMessage } from '@/components/recete/MessageThread';
 import { Switch } from '@/components/recete/Switch';
+import { useStatusLabel } from '@/lib/useStatusLabel';
 import { CustomerContext } from '@/components/recete/CustomerContext';
 
 interface ReturnPreventionAttempt {
@@ -72,6 +73,7 @@ const SEGMENT_TONE: Record<string, BadgeTone> = {
 export default function ConversationThreadPage() {
   const t = useTranslations('ConversationDetail');
   const rp = useTranslations('ReturnPrevention');
+  const statusLabel = useStatusLabel();
   // Segment names live with the customers screen; the context pane reuses them
   // rather than translating the same six words twice.
   const tc = useTranslations('Customers');
@@ -369,7 +371,7 @@ export default function ConversationThreadPage() {
             </div>
             <div style={{ fontSize: 'var(--r-text-sm)', color: 'var(--r-text-muted)', marginTop: 2 }}>
               {conversation.order
-                ? `${t('order')} #${conversation.order.externalOrderId} · ${conversation.order.status}`
+                ? `${t('order')} #${conversation.order.externalOrderId} · ${statusLabel('order', conversation.order.status)}`
                 : conversation.phone}
             </div>
           </div>
@@ -466,7 +468,7 @@ export default function ConversationThreadPage() {
         </div>
 
         {autopilotOn ? (
-          <p className="r-field-help" style={{ marginTop: 8 }}>{t('humanModeNote')}</p>
+          <p className="r-field-help" style={{ marginTop: 8 }}>{t('takeOverNote')}</p>
         ) : null}
       </div>
       </div>
@@ -482,9 +484,10 @@ export default function ConversationThreadPage() {
           churn: t('context.churn'),
           unnamed: tc('unnamed'),
         }}
+        orderStatusLabel={(status) => statusLabel('order', status)}
         segmentTone={(segment) => SEGMENT_TONE[segment] ?? 'neutral'}
         segmentLabel={(segment) => (SEGMENT_TONE[segment] ? tc(`segment.${segment}`) : segment)}
-        consentLabel={(consent) => (consent === 'opted_in' ? t('context.optedIn') : null)}
+        consentLabel={(consent) => (consent === 'opt_in' ? t('context.optedIn') : null)}
         formatDate={(iso) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
       />
     </>
