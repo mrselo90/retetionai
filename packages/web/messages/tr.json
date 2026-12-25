@@ -3,7 +3,10 @@
     "close": "Kapat",
     "cancel": "İptal",
     "confirm": "Onayla",
-    "save": "Kaydet"
+    "save": "Kaydet",
+    "loadErrorTitle": "Bu sayfa yüklenemedi",
+    "loadErrorBody": "Kayıtlı ayarlarınız güvende. Bağlantınızı kontrol edip tekrar deneyin.",
+    "retry": "Tekrar dene"
   },
   "Signup": {
     "title": "Hesap oluştur",
@@ -33,9 +36,7 @@
     },
     "errors": {
       "passwordMismatch": "Şifreler eşleşmiyor",
-      "passwordLength": "Şifre en az 8 karakter olmalıdır",
       "googleDisabled": "Google ile kayıt şu anda devre dışı. Lütfen e-posta ile kayıt olun.",
-      "default": "Kayıt başarısız oldu.",
       "resendVerification": "Doğrulama e-postasını yeniden gönderin",
       "resendSuccess": "Doğrulama e-postası yeniden gönderildi!",
       "resendError": "E-posta gönderilemedi."
@@ -212,13 +213,11 @@
     "noAccount": "Hesabınız yok mu?",
     "register": "Ücretsiz kayıt olun",
     "errors": {
-      "default": "Giriş başarısız oldu.",
       "googleDisabled": "Google ile giriş şu anda devre dışı. Lütfen e-posta ve şifre kullanın.",
       "emailNotConfirmed": "E-posta adresinizi henüz doğrulamadınız. Lütfen gelen kutunuzu (ve spam klasörünüzü) doğrulama bağlantısı için kontrol edin.",
       "resendVerification": "Doğrulama e-postasını yeniden gönderin",
       "resendSuccess": "Doğrulama e-postası yeniden gönderildi. Gelen kutunuzu kontrol edin.",
-      "resendError": "E-posta gönderilemedi.",
-      "invalidCredentials": "Geçersiz giriş bilgileri."
+      "resendError": "E-posta gönderilemedi."
     }
   },
   "ForgotPassword": {
@@ -229,8 +228,7 @@
     "submitting": "Gönderiliyor...",
     "backToLogin": "Girişe dönün",
     "successTitle": "E-postanızı kontrol edin",
-    "successMessage": "Şifre sıfırlama bağlantısını {email} adresine gönderdik",
-    "error": "Bir hata oluştu."
+    "successMessage": "Şifre sıfırlama bağlantısını {email} adresine gönderdik"
   },
   "ResetPassword": {
     "title": "Yeni şifre belirleyin",
@@ -243,9 +241,7 @@
     "successMessage": "Şifreniz başarıyla sıfırlandı.",
     "goToLogin": "Girişe gidin",
     "errors": {
-      "passwordMismatch": "Şifreler eşleşmiyor",
-      "passwordLength": "Şifre en az 8 karakter olmalıdır",
-      "default": "Sıfırlama başarısız oldu."
+      "passwordMismatch": "Şifreler eşleşmiyor"
     }
   },
   "Products": {
@@ -639,7 +635,7 @@
         "title": "CSV içe aktar",
         "fileLabel": "CSV dosyası",
         "fileSelected": "✓ {name} seçildi",
-        "format": "Format: CSV dosyanız şunları içermelidir: order_id, customer_phone, customer_name, status, delivery_date",
+        "format": "Zorunlu sütunlar: external_order_id, customer_phone. İsteğe bağlı: customer_name, status, created_at, delivered_at, product_name, product_url, product_external_id. Her ürün için bir satır yazın; telefonları ülke koduyla girin (+90…).",
         "cancel": "İptal",
         "import": "İçe aktarın",
         "importing": "İçe aktarılıyor..."
@@ -830,12 +826,8 @@
       "description": "Yapay zekâ yanıt sistemi için dil ayarlarını yapılandırın. Birincil dil belirleyin ve ek müşteri dillerini etkinleştirin.",
       "primaryLanguageLabel": "Mağazanın birincil dili",
       "supportedLanguagesLabel": "Desteklenen diller",
-      "enableLabel": "Bu mağaza için çok dilli yapay zekâyı etkinleştir",
-      "enableHelp": "Desteklediğiniz dillere göre yapay zekânın müşterinin tercih ettiği dilde otomatik yanıt vermesine izin verin.",
-      "currentStateLabel": "Mevcut durum:",
-      "stateConfigured": "Yapılandırıldı",
-      "stateNotConfigured": "Henüz yapılandırılmadı",
-      "stateHelp": "Etkinleştirildiğinde yapay zekâ çok dilli ürün verilerini senkronize eder ve yanıtları müşteri diline uyarlar.",
+      "currentStateLabel": "Yapay zekânın yanıt verdiği diller:",
+      "stateHelp": "Müşterinin dili bu listedeyse kendi dilinde yanıt alır. Bir dilde yanıtı durdurmak için işaretini kaldırın.",
       "saveButton": "Dil ayarlarını kaydedin"
     },
     "modules": {
@@ -995,7 +987,7 @@
       "phoneLabel": "WhatsApp bildirim numarası",
       "phonePlaceholder": "+905XXXXXXXXX",
       "phoneHint": "Bir müşteri bir insanla konuşmak istediğinde bu numaraya WhatsApp uyarısı gönderilir. WhatsApp bildirimlerini kapatmak için boş bırakın.",
-      "phoneInvalid": "Ülke kodu dahil 8 ile 15 haneli bir telefon numarası girin."
+      "phoneInvalid": "Numarayı ülke koduyla girin, örneğin +90 5XX XXX XX XX."
     }
   },
   "Analytics": {
@@ -1796,5 +1788,29 @@
       "completed": "Tamamlandı",
       "skipped": "Atlandı"
     }
+  },
+  "AuthErrors": {
+    "invalidCredentials": "E-posta veya şifre hatalı.",
+    "alreadyRegistered": "Bu e-postayla bir hesap zaten var. Giriş yapın.",
+    "weakPassword": "En az 8 karakter kullanın; büyük harf, küçük harf ve rakam içersin.",
+    "samePassword": "Şu anki şifrenizden farklı bir şifre seçin.",
+    "invalidEmail": "E-posta adresini kontrol edin.",
+    "businessName": "2 ile 100 karakter arasında bir işletme adı girin.",
+    "rateLimited": "Çok fazla deneme yapıldı. Birkaç dakika bekleyip tekrar deneyin.",
+    "linkExpired": "Bu bağlantının süresi dolmuş veya daha önce kullanılmış. Giriş yapın ya da yeni bağlantı isteyin.",
+    "offline": "Recete'ye ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "generic": "Bir sorun oluştu. Birazdan tekrar deneyin."
+  },
+  "NotFound": {
+    "title": "Sayfa bulunamadı",
+    "body": "Bağlantı eski olabilir ya da sayfa taşınmıştır.",
+    "home": "Ana sayfaya gidin",
+    "dashboard": "Paneli açın"
+  },
+  "PageError": {
+    "title": "Bir sorun oluştu",
+    "body": "Bu sayfada beklenmeyen bir hata oluştu. Verileriniz güvende. Tekrar deneyin veya sayfayı yenileyin.",
+    "retry": "Tekrar dene",
+    "dashboard": "Panele dönün"
   }
 }

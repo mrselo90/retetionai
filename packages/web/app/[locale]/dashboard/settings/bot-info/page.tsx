@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { LoadError } from '@/components/ui/LoadError';
 import { Button } from '@/components/recete';
 import { ShopifySaveBar } from '@/components/ui/ShopifySaveBar';
 import { InlineError } from '@/components/ui/InlineError';
@@ -24,6 +25,7 @@ export default function BotInfoPage() {
   const [botInfo, setBotInfo] = useState<Record<string, string>>({});
   const [originalBotInfo, setOriginalBotInfo] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pageFeedback, setPageFeedback] = useState<{
@@ -47,17 +49,17 @@ export default function BotInfoPage() {
       setBotInfo(info);
       setOriginalBotInfo(info);
       setSaveError(null);
+      setLoadFailed(false);
     } catch (err) {
       if (getErrorStatus(err) === 401) {
         window.location.href = '/login';
         return;
       }
-      // The fallback used to be a hardcoded English string.
-      setSaveError(getErrorMessage(err, t('loadError')));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     // False positive: loadBotInfo sets state only after awaiting the session, never
@@ -124,6 +126,17 @@ export default function BotInfoPage() {
       setSaving(false);
     }
   };
+
+  if (loadFailed) {
+    return (
+      <LoadError
+        onRetry={() => {
+          setLoading(true);
+          void loadBotInfo();
+        }}
+      />
+    );
+  }
 
   return (
     <div style={{ maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 14 }}>

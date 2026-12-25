@@ -1,5 +1,12 @@
+import type { Metadata } from 'next';
 import { CompanyIdentityBlock } from '@/components/site/CompanyIdentityBlock';
 import { Link } from '@/i18n/routing';
+
+export const metadata: Metadata = {
+  title: 'Contact — Recete',
+  description: 'How to reach Recete for support, sales and data protection questions.',
+  alternates: { canonical: '/contact' },
+};
 
 export default function ContactPage() {
   return (

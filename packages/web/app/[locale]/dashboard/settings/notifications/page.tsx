@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { LoadError } from '@/components/ui/LoadError';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/recete';
 
@@ -15,12 +16,13 @@ interface Merchant {
 
 /**
  * A typo here is silent: the merchant simply never receives the escalation
- * alerts this setting exists to deliver, and nothing on screen says so. Validated
- * loosely — enough digits to be a real number, no attempt to police which country
- * it belongs to.
+ * alerts this setting exists to deliver, and nothing on screen says so. The
+ * country code is required (+ or 00): without one the number is read as Turkish
+ * and the alerts go to a stranger. Only a Turkish mobile may leave it out.
  */
 function isPlausiblePhone(value: string): boolean {
   const digits = value.replace(/\D/g, '');
+  if (!/^(\+|00)/.test(value)) return /^0?5\d{9}$/.test(digits);
   return digits.length >= 8 && digits.length <= 15;
 }
 
@@ -28,6 +30,7 @@ export default function NotificationsPage() {
   const t = useTranslations('Settings');
   const fieldId = useId();
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notificationPhone, setNotificationPhone] = useState('');
   const [showError, setShowError] = useState(false);
@@ -44,16 +47,17 @@ export default function NotificationsPage() {
         session.access_token,
       );
       setNotificationPhone(response.merchant.notification_phone || '');
+      setLoadFailed(false);
     } catch (err) {
       if (getErrorStatus(err) === 401) {
         window.location.href = '/login';
         return;
       }
-      toast.error(t('toasts.saveError.title'), t('toasts.saveError.message'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     // False positive: loadData sets state only after awaiting the session, never
@@ -94,6 +98,17 @@ export default function NotificationsPage() {
         <div className="r-skeleton" style={{ height: 18, width: 180 }} />
         <div className="r-skeleton" style={{ height: 40, marginTop: 18, maxWidth: 320 }} />
       </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <LoadError
+        onRetry={() => {
+          setLoading(true);
+          void loadData();
+        }}
+      />
     );
   }
 

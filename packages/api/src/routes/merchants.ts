@@ -128,11 +128,15 @@ merchants.put('/me', async (c) => {
       // whatsapp_sender_mode, default_language, contact_phone and
       // onboarding_settings_configured_at. The Shopify app already merges
       // (persistMessagingSetup); this brings the standalone path in line.
-      const { data: existing } = await getSupabaseServiceClient()
+      const { data: existing, error: readError } = await getSupabaseServiceClient()
         .from('merchants')
         .select('persona_settings')
         .eq('id', merchantId)
         .maybeSingle();
+      // Merging into "nothing" would drop every other key.
+      if (readError) {
+        return c.json({ error: 'Failed to update merchant' }, 500);
+      }
 
       const currentPersona =
         existing?.persona_settings && typeof existing.persona_settings === 'object' && !Array.isArray(existing.persona_settings)

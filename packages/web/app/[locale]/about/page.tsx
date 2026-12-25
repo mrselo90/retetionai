@@ -1,5 +1,12 @@
+import type { Metadata } from 'next';
 import { Link } from '@/i18n/routing';
 import { CompanyIdentityBlock } from '@/components/site/CompanyIdentityBlock';
+
+export const metadata: Metadata = {
+  title: 'About — Recete',
+  description: 'Who builds Recete, and how it supports customers on WhatsApp after a purchase.',
+  alternates: { canonical: '/about' },
+};
 
 export default function AboutPage() {
   return (

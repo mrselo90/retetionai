@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { LoadError } from '@/components/ui/LoadError';
+import { DialogFocus } from '@/components/ui/DialogFocus';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge, Button } from '@/components/recete';
@@ -49,6 +51,7 @@ export default function GuardrailsPage() {
   const { confirm, ConfirmDialogNode } = useConfirm();
 
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [systemGuardrails, setSystemGuardrails] = useState<SystemGuardrailDefinition[]>([]);
   const [customGuardrails, setCustomGuardrails] = useState<CustomGuardrail[]>([]);
   const [saving, setSaving] = useState(false);
@@ -70,16 +73,17 @@ export default function GuardrailsPage() {
       }>('/api/merchants/me/guardrails', session.access_token);
       setSystemGuardrails(response.system_guardrails ?? []);
       setCustomGuardrails(response.custom_guardrails ?? []);
+      setLoadFailed(false);
     } catch (err) {
       if (getErrorStatus(err) === 401) {
         window.location.href = '/login';
         return;
       }
-      toast.error(t('toasts.saveError.title'), t('toasts.saveError.message'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     // False positive: loadData sets state only after awaiting the session, never
@@ -222,6 +226,17 @@ export default function GuardrailsPage() {
     );
   }
 
+  if (loadFailed) {
+    return (
+      <LoadError
+        onRetry={() => {
+          setLoading(true);
+          void loadData();
+        }}
+      />
+    );
+  }
+
   return (
     <div style={{ maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 20 }}>
       {ConfirmDialogNode}
@@ -293,6 +308,7 @@ export default function GuardrailsPage() {
       {modalOpen ? (
         <div className="r-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) closeModal(); }}>
           <div className="r-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+            <DialogFocus onClose={closeModal} />
             <div className="r-modal-head">
               <h2 className="r-modal-title" id={titleId}>
                 {editingId ? t('guardrails.modal.titleEdit') : t('guardrails.modal.titleAdd')}

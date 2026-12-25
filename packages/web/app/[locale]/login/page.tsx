@@ -5,15 +5,21 @@ import { useRouter } from '@/i18n/routing';
 import { Link as I18nLink } from '@/i18n/routing';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { authErrorKey } from '@/lib/authErrors';
 import { useTranslations } from 'next-intl';
 
 export default function LoginPage() {
   const t = useTranslations('Login');
+  const tAuth = useTranslations('AuthErrors');
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | React.ReactNode | null>(null);
+  // /auth/callback sends a link that no longer works here with ?error=.
+  const linkError = searchParams.get('error');
+  const [error, setError] = useState<string | React.ReactNode | null>(() =>
+    linkError ? tAuth(authErrorKey(linkError)) : null
+  );
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -53,7 +59,7 @@ export default function LoginPage() {
         if (msg.includes('provider is not enabled') || msg.includes('Unsupported provider')) {
           setError(t('errors.googleDisabled'));
         } else {
-          setError(oauthError.message);
+          setError(tAuth(authErrorKey(oauthError)));
         }
       }
     } catch (err) {
@@ -61,7 +67,7 @@ export default function LoginPage() {
       if (msg.includes('provider is not enabled') || msg.includes('Unsupported provider')) {
         setError(t('errors.googleDisabled'));
       } else {
-        setError(msg || t('errors.default'));
+        setError(tAuth(authErrorKey(err)));
       }
     } finally {
       setGoogleLoading(false);
@@ -99,7 +105,7 @@ export default function LoginPage() {
                       email: email,
                     });
                     if (resendError) {
-                      setError(resendError.message);
+                      setError(tAuth(authErrorKey(resendError)));
                     } else {
                       setError(t('errors.resendSuccess'));
                     }
@@ -116,7 +122,7 @@ export default function LoginPage() {
           return;
         }
 
-        setError(authError.message || t('errors.invalidCredentials'));
+        setError(tAuth(authErrorKey(authError)));
         return;
       }
 
@@ -141,7 +147,7 @@ export default function LoginPage() {
                     email: email,
                   });
                   if (resendError) {
-                    setError(resendError.message);
+                    setError(tAuth(authErrorKey(resendError)));
                   } else {
                     setError(t('errors.resendSuccess'));
                   }
@@ -156,7 +162,7 @@ export default function LoginPage() {
           </span>
         );
       } else {
-        setError(message || t('errors.default'));
+        setError(tAuth(authErrorKey(err)));
       }
     } finally {
       setLoading(false);

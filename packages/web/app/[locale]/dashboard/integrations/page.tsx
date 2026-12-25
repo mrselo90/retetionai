@@ -5,6 +5,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { supabase } from '@/lib/supabase';
 import { authenticatedRequest, getApiUrl, getApiBaseUrlForDisplay } from '@/lib/api';
 import { toast } from '@/lib/toast';
+import { DialogFocus } from '@/components/ui/DialogFocus';
 import { PageFeedbackCard } from '@/components/ui/PageFeedbackCard';
 import { Badge, EmptyState } from '@/components/recete';
 import type { BadgeTone } from '@/components/recete';
@@ -732,6 +733,7 @@ export default function IntegrationsPage() {
           }}
         >
           <div className="r-modal" role="dialog" aria-modal="true" aria-labelledby={shopifyTitleId}>
+            <DialogFocus onClose={() => !connectingShopify && setShowShopifyModal(false)} />
             <div className="r-modal-head">
               <h2 className="r-modal-title" id={shopifyTitleId}>
                 {t('modals.shopify.title')}
@@ -787,6 +789,7 @@ export default function IntegrationsPage() {
           }}
         >
           <div className="r-modal" role="dialog" aria-modal="true" aria-labelledby={csvTitleId}>
+            <DialogFocus onClose={() => !importing && setShowCsvModal(false)} />
             <div className="r-modal-head">
               <h2 className="r-modal-title" id={csvTitleId}>
                 {t('modals.csv.title')}
@@ -853,6 +856,7 @@ export default function IntegrationsPage() {
           }}
         >
           <div className="r-modal" role="dialog" aria-modal="true" aria-labelledby={manualTitleId}>
+            <DialogFocus onClose={() => setShowManualModal(false)} />
             <div className="r-modal-head">
               <h2 className="r-modal-title" id={manualTitleId}>
                 {t('modals.manual.title')}

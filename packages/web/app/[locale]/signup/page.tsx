@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from '@/i18n/routing';
 import { Link } from '@/i18n/routing';
 import { supabase } from '@/lib/supabase';
+import { authErrorKey, isStrongPassword } from '@/lib/authErrors';
 import { apiRequest } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +22,7 @@ import { Logo } from '@/components/ui/logo';
 
 export default function SignupPage() {
   const t = useTranslations('Signup');
+  const tAuth = useTranslations('AuthErrors');
   const router = useRouter();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -49,7 +51,7 @@ export default function SignupPage() {
         if (msg.includes('provider is not enabled') || msg.includes('Unsupported provider')) {
           setError(t('errors.googleDisabled'));
         } else {
-          setError(oauthError.message);
+          setError(tAuth(authErrorKey(oauthError)));
         }
       }
     } catch (err) {
@@ -57,7 +59,7 @@ export default function SignupPage() {
       if (msg.includes('provider is not enabled') || msg.includes('Unsupported provider')) {
         setError(t('errors.googleDisabled'));
       } else {
-        setError(msg || t('errors.default'));
+        setError(tAuth(authErrorKey(err)));
       }
     } finally {
       setGoogleLoading(false);
@@ -74,8 +76,8 @@ export default function SignupPage() {
       return;
     }
 
-    if (password.length < 8) {
-      setError(t('errors.passwordLength'));
+    if (!isStrongPassword(password)) {
+      setError(tAuth('weakPassword'));
       return;
     }
 
@@ -107,29 +109,14 @@ export default function SignupPage() {
       });
 
       if (authError) {
-        setError(authError.message);
+        setError(tAuth(authErrorKey(authError)));
         return;
       }
 
       router.push('/dashboard');
     } catch (err: unknown) {
       console.error('Signup error:', err);
-      // Extract error message from API response
-      const errObj = err as { message?: string; error?: string; details?: string; hint?: string };
-      const errorMessage = errObj?.message || errObj?.error || t('errors.default');
-      const errorDetails = errObj?.details || '';
-      const errorHint = errObj?.hint || '';
-
-      // Show detailed error message
-      let displayError = errorMessage;
-      if (errorDetails && errorDetails !== errorMessage) {
-        displayError += `: ${errorDetails}`;
-      }
-      if (errorHint) {
-        displayError += ` (${errorHint})`;
-      }
-
-      setError(displayError);
+      setError(tAuth(authErrorKey(err)));
       setSuccessMessage(null);
     } finally {
       setLoading(false);
@@ -174,7 +161,7 @@ export default function SignupPage() {
                           email: email,
                         });
                         if (resendError) {
-                          setError(resendError.message);
+                          setError(tAuth(authErrorKey(resendError)));
                         } else {
                           setSuccessMessage(t('errors.resendSuccess'));
                         }

@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
 import { toast } from '@/lib/toast';
 import { useLocale, useTranslations } from 'next-intl';
 import { PageFeedbackCard } from '@/components/ui/PageFeedbackCard';
@@ -214,7 +215,7 @@ export default function ProductDetailPage() {
       });
     } catch (err: unknown) {
       console.error('Failed to save product:', err);
-      const message = (err instanceof Error ? err.message : '') || t('toasts.saveError.message');
+      const message = getErrorMessage(err, t('toasts.saveError.message'));
       setPageFeedback({
         tone: 'critical',
         title: t('feedback.saveErrorTitle'),
@@ -264,7 +265,7 @@ export default function ProductDetailPage() {
         console.error('Embedding generation failed:', err);
         toast.warning(
           t('toasts.embeddingWarning.title'),
-          (err instanceof Error ? err.message : '') || t('toasts.embeddingWarning.message')
+          getErrorMessage(err, t('toasts.embeddingWarning.message'))
         );
       }
 
@@ -279,7 +280,7 @@ export default function ProductDetailPage() {
       });
     } catch (err: unknown) {
       console.error('Failed to rescrape product:', err);
-      const message = (err instanceof Error ? err.message : '') || t('toasts.rescanError.message');
+      const message = getErrorMessage(err, t('toasts.rescanError.message'));
       setPageFeedback({
         tone: 'critical',
         title: t('feedback.rescanErrorTitle'),

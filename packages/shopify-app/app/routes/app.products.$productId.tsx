@@ -44,7 +44,9 @@ export default function ProductDetailPage() {
   // AI drafts and answer previews answer 402 until the plan is approved.
   const { bootstrapData } = useAppBootstrapData();
   const editInShopify = useEditProductInShopify();
-  useActionToast(actionData?.ok && actionData.message ? actionData.message : null, actionData);
+  useActionToast(actionData?.ok && actionData.message ? actionData.message : null, actionData, {
+    isError: actionData?.stepOutcomes?.some((outcome) => outcome.status === 'error'),
+  });
 
   const row = useMemo(
     () =>
