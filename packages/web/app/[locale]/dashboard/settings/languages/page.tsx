@@ -5,15 +5,14 @@ import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { LoadError } from '@/components/ui/LoadError';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/recete';
-import { Switch } from '@/components/recete/Switch';
 
 interface MultiLangRagSettings {
   shop_id: string;
   default_source_lang: string;
   enabled_langs: string[];
-  multi_lang_rag_enabled: boolean;
 }
 
 /** Language codes the retrieval pipeline supports. Names are resolved at render. */
@@ -24,11 +23,10 @@ export default function LanguagesPage() {
   const locale = useLocale();
   const fieldPrefix = useId();
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [configured, setConfigured] = useState(false);
   const [enabledLangs, setEnabledLangs] = useState<string[]>(['en']);
   const [defaultSourceLang, setDefaultSourceLang] = useState<string>('en');
-  const [multiLangEnabled, setMultiLangEnabled] = useState(false);
 
   /**
    * Language names came from a hardcoded English list, so a Turkish merchant read
@@ -57,24 +55,23 @@ export default function LanguagesPage() {
         session.access_token,
       );
       const settings = response.settings;
-      setConfigured(true);
+      setLoadFailed(false);
       setDefaultSourceLang(settings.default_source_lang || 'en');
       setEnabledLangs(
         Array.isArray(settings.enabled_langs) && settings.enabled_langs.length
           ? settings.enabled_langs
           : [settings.default_source_lang || 'en'],
       );
-      setMultiLangEnabled(Boolean(settings.multi_lang_rag_enabled));
     } catch (err) {
       if (getErrorStatus(err) === 401) {
         window.location.href = '/login';
         return;
       }
-      toast.error(t('toasts.saveError.title'), t('toasts.saveError.message'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     // False positive: loadData sets state only after awaiting the session, never
@@ -99,14 +96,11 @@ export default function LanguagesPage() {
           body: JSON.stringify({
             default_source_lang: defaultSourceLang,
             enabled_langs: withPrimary(enabledLangs),
-            multi_lang_rag_enabled: multiLangEnabled,
           }),
         },
       );
-      setConfigured(true);
       setEnabledLangs(response.settings.enabled_langs);
       setDefaultSourceLang(response.settings.default_source_lang);
-      setMultiLangEnabled(Boolean(response.settings.multi_lang_rag_enabled));
       toast.success(t('toasts.multiLangSuccess.title'), t('toasts.multiLangSuccess.message'));
     } catch (err) {
       toast.error(
@@ -124,6 +118,17 @@ export default function LanguagesPage() {
         <div className="r-skeleton" style={{ height: 18, width: 200 }} />
         <div className="r-skeleton" style={{ height: 150, marginTop: 18 }} />
       </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <LoadError
+        onRetry={() => {
+          setLoading(true);
+          void loadData();
+        }}
+      />
     );
   }
 
@@ -188,15 +193,6 @@ export default function LanguagesPage() {
         </div>
       </fieldset>
 
-      <div style={{ marginTop: 18 }}>
-        <Switch
-          label={t('multilingual.enableLabel')}
-          checked={multiLangEnabled}
-          onChange={setMultiLangEnabled}
-        />
-        <p className="r-field-help">{t('multilingual.enableHelp')}</p>
-      </div>
-
       <div
         style={{
           marginTop: 18,
@@ -210,9 +206,7 @@ export default function LanguagesPage() {
             could act on. Naming the languages does. */}
         <p style={{ fontSize: 'var(--r-text-sm-plus)' }}>
           <strong>{t('multilingual.currentStateLabel')}</strong>{' '}
-          {configured
-            ? supported.map(languageName).join(', ')
-            : t('multilingual.stateNotConfigured')}
+          {supported.map(languageName).join(', ')}
         </p>
         <p className="r-hint" style={{ marginTop: 4 }}>{t('multilingual.stateHelp')}</p>
       </div>

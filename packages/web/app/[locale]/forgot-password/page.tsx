@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Link } from '@/i18n/routing';
 import { supabase } from '@/lib/supabase';
+import { authErrorKey } from '@/lib/authErrors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,6 +13,7 @@ import { Logo } from '@/components/ui/logo';
 
 export default function ForgotPasswordPage() {
   const t = useTranslations('ForgotPassword');
+  const tAuth = useTranslations('AuthErrors');
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -29,13 +31,13 @@ export default function ForgotPasswordPage() {
       });
 
       if (resetError) {
-        setError(resetError.message);
+        setError(tAuth(authErrorKey(resetError)));
         return;
       }
 
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('error'));
+      setError(tAuth(authErrorKey(err)));
     } finally {
       setLoading(false);
     }

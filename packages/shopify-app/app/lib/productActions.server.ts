@@ -23,6 +23,10 @@ function normalizeOptionalUrl(value: string) {
   return `https://${trimmed}`;
 }
 
+function hasFailedStep(outcomes: StepOutcomeState[]) {
+  return outcomes.some((outcome) => outcome.status === 'error');
+}
+
 /**
  * Every Products form intent (list: bulk-draft, bulk-prepare, create; product
  * detail: save-setup, embeddings, draft-instructions, delete, reset-knowledge,
@@ -61,15 +65,30 @@ export async function handleProductAction(request: Request): Promise<ActionResul
         let message = 'Manual source created.';
 
         if (enrichmentUrl) {
-          const enrich = await enrichMerchantProductFromUrl(request, createdId, enrichmentUrl);
-          if (enrich.stepOutcome) {
+          // The product exists by now: a failure here must not read as "not
+          // created", or the merchant adds it a second time.
+          try {
+            const enrich = await enrichMerchantProductFromUrl(request, createdId, enrichmentUrl);
+            if (enrich.stepOutcome) {
+              stepOutcomes.push({
+                ...enrich.stepOutcome,
+                message: enrich.message,
+                intent,
+              });
+            }
+          } catch (error) {
+            console.warn('[manual-source-enrich-failed]', error);
             stepOutcomes.push({
-              ...enrich.stepOutcome,
-              message: enrich.message,
+              step: 'collect_sources',
+              status: 'error',
+              updatedAt: new Date().toISOString(),
+              error: await getActionErrorMessage(error, 'The extra source could not be read.'),
               intent,
             });
           }
-          message = 'Manual source created and extra source added.';
+          message = hasFailedStep(stepOutcomes)
+            ? "Manual source created, but the extra source couldn't be read."
+            : 'Manual source created and extra source added.';
         }
 
         return {
@@ -138,7 +157,9 @@ export async function handleProductAction(request: Request): Promise<ActionResul
           ok: true,
           intent,
           stepOutcomes,
-          message: 'Customer guidance saved and AI updated.',
+          message: hasFailedStep(stepOutcomes)
+            ? "Guidance saved, but the AI answers weren't updated. Try Update AI answers."
+            : 'Customer guidance saved and AI updated.',
         } satisfies ActionResult;
       }
       case 'embeddings': {
@@ -248,6 +269,19 @@ export async function handleProductAction(request: Request): Promise<ActionResul
             });
           }
           pipelineMessage = generated.message || pipelineMessage;
+        }
+
+        const failedStep = stepOutcomes.find((outcome) => outcome.status === 'error');
+        if (failedStep) {
+          return {
+            ok: false,
+            intent,
+            productId,
+            productName,
+            selectedProductId,
+            error: failedStep.error || 'The AI answers could not be updated. Try again.',
+            stepOutcomes,
+          } satisfies ActionResult;
         }
 
         return {
@@ -456,14 +490,24 @@ export async function handleProductAction(request: Request): Promise<ActionResul
       intent,
       error: error instanceof Error ? error.message : String(error),
     });
-    if (error instanceof Response) {
+    // Redirects and session errors belong to Shopify's auth flow. Any other
+    // answer is an API failure: thrown, it would replace the page and lose
+    // what the merchant typed.
+    if (error instanceof Response && (error.status < 400 || error.status === 401)) {
       throw error;
     }
 
+    const fallback = "Recete couldn't finish that. Nothing you typed was lost; try again in a moment.";
     return {
       ok: false,
       intent,
-      error: error instanceof Error ? error.message : 'Product action failed.',
+      selectedProductId:
+        String(formData.get('selected_product_id') || formData.get('shopifyProductId') || '').trim() ||
+        undefined,
+      error:
+        error instanceof Response && error.status < 500
+          ? await getActionErrorMessage(error, fallback)
+          : fallback,
     } satisfies ActionResult;
   }
 }

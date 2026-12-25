@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
+import { DialogFocus } from '@/components/ui/DialogFocus';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -42,6 +43,7 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
+      <DialogFocus onClose={onCancel} />
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/40"

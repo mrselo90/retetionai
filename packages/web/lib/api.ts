@@ -65,7 +65,7 @@ export async function apiRequest<T>(endpoint: string, options?: RequestInit): Pr
     // Network error: API unreachable, CORS, or connection refused
     const message =
       err instanceof TypeError && err.message === 'Failed to fetch'
-        ? 'Could not reach the API. Make sure the backend is running (e.g. run `pnpm dev:all` from the project root).'
+        ? 'Could not reach the API.'
         : err instanceof Error
           ? err.message
           : 'Network error';
@@ -83,7 +83,7 @@ export async function apiRequest<T>(endpoint: string, options?: RequestInit): Pr
             error: 'Request failed',
             message:
               response.status === 404
-                ? 'API not found. Is the backend running on the correct port?'
+                ? 'API not found.'
                 : `Request failed (${response.status})`,
           };
     } catch {
@@ -92,7 +92,7 @@ export async function apiRequest<T>(endpoint: string, options?: RequestInit): Pr
         error: 'Request failed',
         message:
           response.status === 404
-            ? 'API not found. Is the backend running on the correct port?'
+            ? 'API not found.'
             : `Request failed (${response.status})`,
       };
     }

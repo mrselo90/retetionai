@@ -11,7 +11,8 @@ import { Search, Plus, Trash2, RefreshCw, Grid3X3, List, ExternalLink, AlertCirc
 import { useTranslations, useLocale } from 'next-intl';
 import { SESSION_RECHECK_MS } from '@/lib/constants';
 import { PageFeedbackCard } from '@/components/ui/PageFeedbackCard';
-import { getErrorStatus } from '@/lib/errors';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { DialogFocus } from '@/components/ui/DialogFocus';
 import { ProductsTable } from '@/components/recete/ProductsTable';
 import { FilterTabs } from '@/components/recete/FilterTabs';
 
@@ -91,6 +92,7 @@ export default function ProductsPage() {
   const [activeSavedViewId, setActiveSavedViewId] = useState<string>('all');
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkActionLoading, setBulkActionLoading] = useState<'scrape' | 'embeddings' | null>(null);
+  const tc = useTranslations('Common');
   const [showAddModal, setShowAddModal] = useState(false);
   const [newProductUrl, setNewProductUrl] = useState('');
   const [newProductName, setNewProductName] = useState('');
@@ -386,7 +388,7 @@ export default function ProductsPage() {
         console.error('Embedding generation failed:', err);
         toast.warning(
           t('toasts.embeddingWarning.title'),
-          (err instanceof Error ? err.message : '') || t('toasts.embeddingWarning.message')
+          getErrorMessage(err, t('toasts.embeddingWarning.message'))
         );
       }
 
@@ -411,7 +413,7 @@ export default function ProductsPage() {
       setScrapeStep(0);
     } catch (err: unknown) {
       console.error('Failed to add product:', err);
-      const message = (err instanceof Error ? err.message : '') || t('toasts.addError.message');
+      const message = getErrorMessage(err, t('toasts.addError.message'));
       // The product may already have been created before a later step (scrape /
       // embeddings) failed. Without this refresh that row stayed invisible and the
       // merchant retried, creating a duplicate.
@@ -565,13 +567,13 @@ export default function ProductsPage() {
       setPageFeedback({
         tone: 'critical',
         title: action === 'scrape' ? t('feedback.bulkScrapeErrorTitle') : t('feedback.bulkEmbeddingsErrorTitle'),
-        message: (err instanceof Error ? err.message : '') || t('bulk.requestFailedMessage'),
+        message: getErrorMessage(err, t('bulk.requestFailedMessage')),
         actionLabel: t('feedback.reviewCatalog'),
         targetId: 'products-catalog',
       });
       toast.error(
         action === 'scrape' ? t('bulk.scrapeErrorTitle') : t('bulk.embeddingsErrorTitle'),
-        (err instanceof Error ? err.message : '') || t('bulk.requestFailedMessage')
+        getErrorMessage(err, t('bulk.requestFailedMessage'))
       );
     } finally {
       setBulkActionLoading(null);
@@ -820,7 +822,7 @@ export default function ProductsPage() {
         {/* Bulk actions */}
         {products.length > 0 && (
           <div className="r-bulkbar" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
               <button
                 type="button"
                 className="r-btn r-btn-secondary r-btn-sm"
@@ -839,7 +841,7 @@ export default function ProductsPage() {
                   : t('bulk.selectedCountSimple', { count: selectedProductIds.length })}
               </span>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               <button
                 type="button"
                 className="r-btn r-btn-secondary r-btn-sm"
@@ -1066,11 +1068,12 @@ export default function ProductsPage() {
         {/* Add Product Modal */}
         {showAddModal && (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-            <div className="r-card" style={{ width: '100%', maxWidth: 480 }}>
+            <div className="r-card" style={{ width: '100%', maxWidth: 480 }} role="dialog" aria-modal="true" aria-label={t('addModal.title')}>
+              <DialogFocus onClose={() => !scraping && setShowAddModal(false)} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                 <p className="r-card-title" style={{ fontSize: 16 }}>{t('addModal.title')}</p>
                 {!scraping && (
-                  <button type="button" className="r-btn r-btn-ghost r-btn-sm" onClick={() => setShowAddModal(false)}>
+                  <button type="button" className="r-btn r-btn-ghost r-btn-sm" aria-label={tc('close')} onClick={() => setShowAddModal(false)}>
                     &times;
                   </button>
                 )}

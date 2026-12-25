@@ -176,6 +176,7 @@ export default function SystemHealthPage() {
   // Starts true: the initial health load is already in flight when the page mounts.
   const [isRefreshing, setIsRefreshing] = useState(true);
   const [aiSettings, setAiSettings] = useState<PlatformAiSettings | null>(null);
+  const [aiSettingsError, setAiSettingsError] = useState('');
   const [savingAiSettings, setSavingAiSettings] = useState(false);
   const [selectedLlmModel, setSelectedLlmModel] = useState('gpt-4o-mini');
   const [allowedLlmModelsInput, setAllowedLlmModelsInput] = useState(defaultLlmModels.join(', '));
@@ -204,7 +205,7 @@ export default function SystemHealthPage() {
   const [ragSuiteMode, setRagSuiteMode] = useState<'rag_only' | 'rag_and_answer'>('rag_and_answer');
   const [ragSuiteExcludedProductIds, setRagSuiteExcludedProductIds] = useState<string[]>([]);
 
-  /** Loads health and AI settings; only sets state after its first await. */
+  /** Loads health; only sets state after its first await. */
   const loadHealth = async () => {
     try {
       const {
@@ -217,6 +218,24 @@ export default function SystemHealthPage() {
         session.access_token
       );
       setHealth(data);
+      setLastUpdated(new Date());
+      setError('');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to fetch system health'));
+    } finally {
+      setLoading(false);
+      setIsRefreshing(false);
+    }
+  };
+
+  /** Once, on mount: reloading it with the health timer discarded unsaved edits. */
+  const loadAiSettings = async () => {
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) return;
+
       const ai = await authenticatedRequest<{ settings: PlatformAiSettings }>(
         '/api/admin/ai-settings',
         session.access_token
@@ -243,13 +262,8 @@ export default function SystemHealthPage() {
       );
       setConversationMemoryCount(String(ai.settings.conversation_memory_count ?? 10));
       setProductsCacheTtlSeconds(String(ai.settings.products_cache_ttl_seconds ?? 300));
-      setLastUpdated(new Date());
-      setError('');
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to fetch system health'));
-    } finally {
-      setLoading(false);
-      setIsRefreshing(false);
+      setAiSettingsError(getErrorMessage(err, 'Failed to load AI settings'));
     }
   };
 
@@ -270,6 +284,7 @@ export default function SystemHealthPage() {
 
   const saveAiSettings = async () => {
     setSavingAiSettings(true);
+    setAiSettingsError('');
     try {
       const {
         data: { session },
@@ -331,7 +346,7 @@ export default function SystemHealthPage() {
       setConversationMemoryCount(String(next.settings.conversation_memory_count ?? 10));
       setProductsCacheTtlSeconds(String(next.settings.products_cache_ttl_seconds ?? 300));
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to save AI settings'));
+      setAiSettingsError(getErrorMessage(err, 'Failed to save AI settings'));
     } finally {
       setSavingAiSettings(false);
     }
@@ -529,6 +544,7 @@ export default function SystemHealthPage() {
     // rule cannot see that loadHealth only sets state after an await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadHealth();
+    void loadAiSettings();
     // Auto refresh every 30 seconds
     const interval = setInterval(fetchHealth, 30000);
     return () => clearInterval(interval);
@@ -779,11 +795,18 @@ export default function SystemHealthPage() {
                 help="Controls Redis cache duration for /api/products (30-3600 seconds)."
               />
             </div>
+            {aiSettingsError ? (
+              <p className="r-field-error" role="alert">
+                {aiSettingsError}
+                {aiSettings ? '' : '. Reload the page to edit these settings.'}
+              </p>
+            ) : null}
+            {/* Until they load, the form holds defaults that must not be saved. */}
             <Button
               variant="primary"
               onClick={saveAiSettings}
               loading={savingAiSettings}
-              disabled={savingAiSettings}
+              disabled={savingAiSettings || !aiSettings}
             >
               {savingAiSettings && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               Save AI Settings

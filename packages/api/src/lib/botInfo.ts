@@ -13,7 +13,9 @@ export type BotInfoKey =
   | string;
 
 /**
- * Get all bot info key-value pairs for a merchant
+ * Get all bot info key-value pairs for a merchant. Throws when they cannot be
+ * read: "none" would let the AI answer without the merchant's boundaries, and
+ * show an empty form whose save wipes them.
  */
 export async function getMerchantBotInfo(
   merchantId: string
@@ -24,8 +26,8 @@ export async function getMerchantBotInfo(
     .select('key, value')
     .eq('merchant_id', merchantId);
 
-  if (error || !rows) return {};
-  return Object.fromEntries((rows as { key: string; value: string }[]).map((r) => [r.key, r.value || '']));
+  if (error) throw new Error(`Could not read bot info: ${error.message}`);
+  return Object.fromEntries(((rows ?? []) as { key: string; value: string }[]).map((r) => [r.key, r.value || '']));
 }
 
 /**
@@ -37,10 +39,11 @@ export async function setMerchantBotInfoKey(
   value: string
 ): Promise<void> {
   const serviceClient = getSupabaseServiceClient();
-  await serviceClient
+  const { error } = await serviceClient
     .from('merchant_bot_info')
     .upsert(
       { merchant_id: merchantId, key, value },
       { onConflict: 'merchant_id,key', ignoreDuplicates: false }
     );
+  if (error) throw new Error(`Could not save bot info: ${error.message}`);
 }

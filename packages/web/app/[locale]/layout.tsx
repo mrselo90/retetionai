@@ -9,6 +9,7 @@ import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { routing } from '@/i18n/routing';
 import { SITE_URL } from '@/lib/siteUrl';
+import { HtmlShell } from '@/components/site/HtmlShell';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -63,25 +64,27 @@ export default async function LocaleLayout({
   const messages = await getMessages();
 
   return (
-    <NextIntlClientProvider messages={messages} locale={locale}>
-      <BackendHealthBanner />
-      {/*
-        PostHog sits inside NextIntlClientProvider because the consent banner
-        needs translations, and wraps ShopifyProvider so pageviews are captured
-        for every route under [locale] — marketing pages and dashboard alike.
-        Nothing is captured until the banner is accepted.
-      */}
-      <PostHogProvider>
-        <ShopifyProvider>{children}</ShopifyProvider>
-        <CookieConsentBanner />
-      </PostHogProvider>
-      {/*
-        lib/toast.ts dispatches a `show-toast` event on window; this is the only
-        listener for it. Without it mounted, all 80 toast.*() call sites across
-        17 pages were silent no-ops — including "session expired" before a
-        redirect, every load failure, and every save confirmation.
-      */}
-      <ToastContainer />
-    </NextIntlClientProvider>
+    <HtmlShell lang={locale}>
+      <NextIntlClientProvider messages={messages} locale={locale}>
+        <BackendHealthBanner />
+        {/*
+          PostHog sits inside NextIntlClientProvider because the consent banner
+          needs translations, and wraps ShopifyProvider so pageviews are captured
+          for every route under [locale] — marketing pages and dashboard alike.
+          Nothing is captured until the banner is accepted.
+        */}
+        <PostHogProvider>
+          <ShopifyProvider>{children}</ShopifyProvider>
+          <CookieConsentBanner />
+        </PostHogProvider>
+        {/*
+          lib/toast.ts dispatches a `show-toast` event on window; this is the only
+          listener for it. Without it mounted, all 80 toast.*() call sites across
+          17 pages were silent no-ops — including "session expired" before a
+          redirect, every load failure, and every save confirmation.
+        */}
+        <ToastContainer />
+      </NextIntlClientProvider>
+    </HtmlShell>
   );
 }

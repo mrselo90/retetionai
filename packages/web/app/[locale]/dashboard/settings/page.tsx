@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { authenticatedRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { LoadError } from '@/components/ui/LoadError';
 import { useTranslations } from 'next-intl';
 import { WhatsAppConsentNotice } from '@/components/recete/WhatsAppConsentNotice';
 import { ShopifySaveBar } from '@/components/ui/ShopifySaveBar';
@@ -73,6 +74,7 @@ export default function SettingsPage() {
   const t = useTranslations('Settings');
   const fieldPrefix = useId();
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -165,16 +167,17 @@ export default function SettingsPage() {
       setWhatsappWelcomeTemplate(loaded.whatsappWelcomeTemplate);
       setMessageSendMode(loaded.messageSendMode);
       setOriginal(loaded);
+      setLoadFailed(false);
     } catch (err) {
       if (getErrorStatus(err) === 401) {
         window.location.href = '/login';
         return;
       }
-      toast.error(t('toasts.saveError.title'), t('toasts.saveError.message'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     // False positive: loadData sets state only after awaiting the session, never
@@ -214,12 +217,13 @@ export default function SettingsPage() {
         method: 'PUT',
         body: JSON.stringify({
           persona_settings: {
-            bot_name: botName.trim() || undefined,
+            // null clears the saved value; leaving the key out would keep it.
+            bot_name: botName.trim() || null,
             tone,
             emoji,
             response_length: responseLength,
             temperature,
-            whatsapp_welcome_template: whatsappWelcomeTemplate.trim() || undefined,
+            whatsapp_welcome_template: whatsappWelcomeTemplate.trim() || null,
             message_send_mode: messageSendMode,
           },
         }),
@@ -240,6 +244,17 @@ export default function SettingsPage() {
         <div className="r-skeleton" style={{ height: 18, width: 200 }} />
         <div className="r-skeleton" style={{ height: 320, marginTop: 18 }} />
       </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <LoadError
+        onRetry={() => {
+          setLoading(true);
+          void loadData();
+        }}
+      />
     );
   }
 

@@ -3,7 +3,10 @@
     "close": "Close",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "save": "Save"
+    "save": "Save",
+    "loadErrorTitle": "Couldn't load this page",
+    "loadErrorBody": "Your saved settings are safe. Check your connection and try again.",
+    "retry": "Try again"
   },
   "Signup": {
     "title": "Create Account",
@@ -33,9 +36,7 @@
     },
     "errors": {
       "passwordMismatch": "Passwords do not match",
-      "passwordLength": "Password must be at least 8 characters",
       "googleDisabled": "Google signup is currently disabled. Please sign up with email.",
-      "default": "Signup failed.",
       "resendVerification": "Resend confirmation email",
       "resendSuccess": "Confirmation email resent!",
       "resendError": "Failed to resend email."
@@ -212,13 +213,11 @@
     "noAccount": "Don't have an account?",
     "register": "Sign up free",
     "errors": {
-      "default": "Login failed.",
       "googleDisabled": "Google login is currently disabled. Please use email and password.",
       "emailNotConfirmed": "You haven't confirmed your email address yet. Please check your inbox (and spam folder) for the verification link.",
       "resendVerification": "Resend verification email",
       "resendSuccess": "Verification email resent. Check your inbox.",
-      "resendError": "Could not send email.",
-      "invalidCredentials": "Invalid login credentials."
+      "resendError": "Could not send email."
     }
   },
   "ForgotPassword": {
@@ -229,8 +228,7 @@
     "submitting": "Sending...",
     "backToLogin": "Back to Login",
     "successTitle": "Check your email",
-    "successMessage": "We've sent a password reset link to {email}",
-    "error": "An error occurred."
+    "successMessage": "We've sent a password reset link to {email}"
   },
   "ResetPassword": {
     "title": "Set new password",
@@ -243,9 +241,7 @@
     "successMessage": "Your password has been reset successfully.",
     "goToLogin": "Go to Login",
     "errors": {
-      "passwordMismatch": "Passwords do not match",
-      "passwordLength": "Password must be at least 8 characters",
-      "default": "Reset failed."
+      "passwordMismatch": "Passwords do not match"
     }
   },
   "Products": {
@@ -639,7 +635,7 @@
         "title": "Import CSV",
         "fileLabel": "CSV File",
         "fileSelected": "✓ {name} selected",
-        "format": "Format: Your CSV file must include: order_id, customer_phone, customer_name, status, delivery_date",
+        "format": "Required columns: external_order_id, customer_phone. Optional: customer_name, status, created_at, delivered_at, product_name, product_url, product_external_id. Use one row per product, and write phone numbers with their country code (+44…).",
         "cancel": "Cancel",
         "import": "Import",
         "importing": "Importing..."
@@ -830,12 +826,8 @@
       "description": "Configure language settings for the AI response system. Set a primary language and enable additional customer-facing languages.",
       "primaryLanguageLabel": "Primary Store Language",
       "supportedLanguagesLabel": "Supported Languages",
-      "enableLabel": "Enable Multilingual AI for this shop",
-      "enableHelp": "Allow the AI to automatically respond in the customer's preferred language based on your supported languages.",
-      "currentStateLabel": "Current state:",
-      "stateConfigured": "Configured",
-      "stateNotConfigured": "Not configured yet",
-      "stateHelp": "When enabled, the AI syncs multilingual product data and adapts responses to customer language.",
+      "currentStateLabel": "AI replies in:",
+      "stateHelp": "Customers are answered in their own language when it is on this list. To stop replies in a language, uncheck it.",
       "saveButton": "Save Language Settings"
     },
     "modules": {
@@ -995,7 +987,7 @@
       "phoneLabel": "WhatsApp Notification Number",
       "phonePlaceholder": "+905XXXXXXXXX",
       "phoneHint": "When a customer asks to speak with a human, a WhatsApp alert is sent to this number. Leave empty to disable WhatsApp notifications.",
-      "phoneInvalid": "Enter a phone number with 8 to 15 digits, including the country code."
+      "phoneInvalid": "Enter the number with its country code, for example +90 5XX XXX XX XX."
     }
   },
   "Analytics": {
@@ -1796,5 +1788,29 @@
       "completed": "Completed",
       "skipped": "Skipped"
     }
+  },
+  "AuthErrors": {
+    "invalidCredentials": "Wrong email or password.",
+    "alreadyRegistered": "There is already an account with this email. Sign in instead.",
+    "weakPassword": "Use at least 8 characters with an uppercase letter, a lowercase letter and a number.",
+    "samePassword": "Choose a password different from your current one.",
+    "invalidEmail": "Check the email address.",
+    "businessName": "Enter a business name of 2 to 100 characters.",
+    "rateLimited": "Too many attempts. Wait a few minutes and try again.",
+    "linkExpired": "This link has expired or was already used. Sign in, or ask for a new link.",
+    "offline": "Couldn't reach Recete. Check your connection and try again.",
+    "generic": "Something went wrong. Try again in a moment."
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "body": "The link may be old, or the page has moved.",
+    "home": "Go to the home page",
+    "dashboard": "Open the dashboard"
+  },
+  "PageError": {
+    "title": "Something went wrong",
+    "body": "This page hit an unexpected error. Your data is safe. Try again or refresh the page.",
+    "retry": "Try again",
+    "dashboard": "Back to dashboard"
   }
 }

@@ -7,8 +7,17 @@
  * non-Error would have produced `undefined` in the UI.
  */
 
-/** Returns a displayable message, falling back when the value carries none. */
+/** Texts that say nothing to a merchant: our API's catch-alls and network failures. */
+const NOT_FOR_DISPLAY =
+  /internal server error|request failed|failed to fetch|could not reach the api|api not found|invalid json|network ?error|load failed/i;
+
+/**
+ * Returns a displayable message, falling back when the value carries none, or
+ * only one meant for developers.
+ */
 export function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof TypeError) return fallback;
+  if (err instanceof Error && NOT_FOR_DISPLAY.test(err.message)) return fallback;
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err.trim()) return err;
   return fallback;

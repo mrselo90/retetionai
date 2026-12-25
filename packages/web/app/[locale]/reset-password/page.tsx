@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from '@/i18n/routing';
 import { supabase } from '@/lib/supabase';
+import { authErrorKey, authLinkError, isStrongPassword } from '@/lib/authErrors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +12,7 @@ import { useTranslations } from 'next-intl';
 
 export default function ResetPasswordPage() {
   const t = useTranslations('ResetPassword');
+  const tAuth = useTranslations('AuthErrors');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -18,17 +20,14 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    // Check if we have a session (Supabase handles the hash/recovery token automatically)
-    const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        // If no session, it might mean the link is invalid or expired
-        // But for PKCE/Implicit flow, the session might be established by the client
-        // after parsing the URL hash/query.
-      }
-    };
-    checkSession();
-  }, []);
+    // An expired or used link comes back with an error and no session. Say so
+    // now rather than after a new password has been typed.
+    if (authLinkError(window.location)) {
+      // The address is only known in the browser, so not during the first render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setError(tAuth('linkExpired'));
+    }
+  }, [tAuth]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,8 +38,8 @@ export default function ResetPasswordPage() {
       return;
     }
 
-    if (password.length < 8) {
-      setError(t('errors.passwordLength'));
+    if (!isStrongPassword(password)) {
+      setError(tAuth('weakPassword'));
       return;
     }
 
@@ -52,13 +51,13 @@ export default function ResetPasswordPage() {
       });
 
       if (updateError) {
-        setError(updateError.message);
+        setError(tAuth(authErrorKey(updateError)));
         return;
       }
 
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('errors.default'));
+      setError(tAuth(authErrorKey(err)));
     } finally {
       setLoading(false);
     }

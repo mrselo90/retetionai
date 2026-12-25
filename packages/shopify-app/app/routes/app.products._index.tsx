@@ -124,7 +124,9 @@ export default function ProductsPage() {
   const { bootstrapData: shellBootstrap, bulkDraft, refreshBulkDraft } = useAppBootstrapData();
   const revalidator = useRevalidator();
   const dismissFetcher = useFetcher();
-  useActionToast(actionData?.ok && actionData.message ? actionData.message : null, actionData);
+  useActionToast(actionData?.ok && actionData.message ? actionData.message : null, actionData, {
+    isError: actionData?.stepOutcomes?.some((outcome) => outcome.status === 'error'),
+  });
 
   const [searchInput, setSearchInput] = useState(data.query);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);

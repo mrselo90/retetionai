@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DialogFocus } from '@/components/ui/DialogFocus';
 
 interface PromptDialogProps {
   open: boolean;
@@ -32,7 +33,6 @@ export function PromptDialog({
 }: PromptDialogProps) {
   const t = useTranslations('Common');
   const [value, setValue] = useState(defaultValue);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Resetting the field when the dialog opens is a prop change, not a side
   // effect. React documents adjusting state during render for this; doing it in
@@ -42,13 +42,6 @@ export function PromptDialog({
     setWasOpen(open);
     if (open) setValue(defaultValue);
   }
-
-  // Focusing the input is a genuine DOM side effect, so it stays in an effect.
-  useEffect(() => {
-    if (!open) return;
-    const timer = setTimeout(() => inputRef.current?.focus(), 50);
-    return () => clearTimeout(timer);
-  }, [open]);
 
   if (!open) return null;
 
@@ -64,6 +57,7 @@ export function PromptDialog({
       aria-modal="true"
       aria-labelledby="prompt-dialog-title"
     >
+      <DialogFocus onClose={onCancel} />
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/40"
@@ -82,7 +76,6 @@ export function PromptDialog({
 
         <form onSubmit={handleSubmit}>
           <Input
-            ref={inputRef}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={placeholder}
