@@ -171,6 +171,9 @@ const INTERNAL_MERCHANT_PATHS: Array<string | RegExp> = [
   // The welcome step's preview in the Shopify app.
   '/api/merchants/me/welcome-preview',
   /^\/api\/gdpr\/jobs\/[^/]+\/process$/,
+  // Customers' data requests on the Shopify app's Settings page.
+  '/api/gdpr/exports',
+  /^\/api\/gdpr\/exports\/[^/]+$/,
   '/api/conversations',
   /^\/api\/conversations\/[^/]+$/,
   /^\/api\/conversations\/[^/]+\/reply$/,

@@ -1,3 +1,4 @@
+import { fetchAllRowsForIds } from '../fetchAllRows.js';
 import { ShopSettingsService } from './shopSettingsService.js';
 import { normalizeLangCode } from './utils.js';
 
@@ -38,24 +39,36 @@ export async function buildProductLanguageHealthMap(
   ];
   const safeRequiredLanguages = requiredLanguages.length > 0 ? requiredLanguages : ['en'];
 
-  const [{ data: i18nRows }, { data: chunkRows }] = await Promise.all([
-    serviceClient
-      .from('product_i18n')
-      .select('product_id, lang, source_lang')
-      .eq('shop_id', merchantId)
-      .in('product_id', productIds),
-    serviceClient
-      .from('knowledge_chunks_i18n')
-      .select('product_id, language_code')
-      .eq('shop_id', merchantId)
-      .in('product_id', productIds),
+  const [i18nRows, chunkRows] = await Promise.all([
+    fetchAllRowsForIds<{ product_id: string; lang?: string | null; source_lang?: string | null }>(
+      productIds,
+      (ids, from, to) =>
+        serviceClient
+          .from('product_i18n')
+          .select('product_id, lang, source_lang')
+          .eq('shop_id', merchantId)
+          .in('product_id', ids)
+          .order('id')
+          .range(from, to)
+    ),
+    fetchAllRowsForIds<{ product_id: string; language_code?: string | null }>(
+      productIds,
+      (ids, from, to) =>
+        serviceClient
+          .from('knowledge_chunks_i18n')
+          .select('product_id, language_code')
+          .eq('shop_id', merchantId)
+          .in('product_id', ids)
+          .order('id')
+          .range(from, to)
+    ),
   ]);
 
   const translatedByProduct = new Map<string, Set<string>>();
   const readyByProduct = new Map<string, Set<string>>();
   const sourceByProduct = new Map<string, string>();
 
-  for (const row of (i18nRows || []) as Array<{ product_id: string; lang?: string | null; source_lang?: string | null }>) {
+  for (const row of i18nRows) {
     const productId = String(row.product_id);
     const lang = normalizeLangCode(row.lang);
     if (!translatedByProduct.has(productId)) translatedByProduct.set(productId, new Set<string>());
@@ -65,7 +78,7 @@ export async function buildProductLanguageHealthMap(
     }
   }
 
-  for (const row of (chunkRows || []) as Array<{ product_id: string; language_code?: string | null }>) {
+  for (const row of chunkRows) {
     const productId = String(row.product_id);
     const lang = normalizeLangCode(row.language_code);
     if (!readyByProduct.has(productId)) readyByProduct.set(productId, new Set<string>());

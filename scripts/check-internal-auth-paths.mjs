@@ -13,8 +13,8 @@
  * packages that nothing else keeps in sync.
  *
  * Run: node scripts/check-internal-auth-paths.mjs
- * Wired into .lintstagedrc.json so it runs automatically whenever either
- * source file is part of a commit.
+ * Runs in CI, and from .lintstagedrc.json whenever either source file is part
+ * of a commit.
  */
 
 import { readFileSync } from 'node:fs';
@@ -82,9 +82,14 @@ function main() {
   while ((match = callPattern.exec(platformSource))) {
     const rawLiteral = match[1];
     const inner = rawLiteral.slice(1, -1);
-    // Replace `${...}` interpolations with a concrete dummy segment, then drop
-    // any query string — c.req.path on the server never includes it either.
-    const samplePath = inner.replace(/\$\{[^}]*\}/g, 'x').split('?')[0];
+    // Replace `${...}` path segments with a concrete dummy one, then drop any
+    // query string — c.req.path on the server never includes it either. An
+    // interpolation that does not start a segment (`/conversations${suffix}`)
+    // is such a query string.
+    const samplePath = inner
+      .replace(/([^/])\$\{[^}]*\}$/, '$1')
+      .replace(/\$\{[^}]*\}/g, 'x')
+      .split('?')[0];
 
     if (!isPathAllowed(samplePath, allowlist)) {
       failures.push({

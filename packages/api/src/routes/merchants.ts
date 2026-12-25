@@ -17,10 +17,16 @@ import {
 import { authMiddleware } from '../middleware/auth.js';
 import { getMerchantBotInfo, setMerchantBotInfoKey } from '../lib/botInfo.js';
 import { SYSTEM_GUARDRAILS, type CustomGuardrail } from '../lib/guardrails.js';
+import {
+  changeCustomGuardrails,
+  parseCustomGuardrail,
+  type GuardrailChange,
+} from '../lib/customGuardrails.js';
 import { invalidateApiCache, invalidateMerchantOverviewCache } from '../lib/cache.js';
 import { MultiLangChunkShadowWriteService } from '../lib/multiLangRag/chunkShadowWriteService.js';
 import { ShopSettingsService } from '../lib/multiLangRag/shopSettingsService.js';
 import { normalizeLangCode } from '../lib/multiLangRag/utils.js';
+import { fetchAllRows } from '../lib/fetchAllRows.js';
 import { buildProductKnowledgeHealthMap, summarizeMerchantKnowledgeHealth } from '../lib/knowledgeHealth.js';
 import { clearMerchantDataKeepMerchant, DataDeletionError } from '../lib/dataDeletion.js';
 import { mergePersonaSettings } from '../lib/personaSettings.js';
@@ -296,91 +302,37 @@ merchants.get('/me/guardrails', async (c) => {
 });
 
 /**
- * Update Custom Guardrails
- * PUT /api/merchants/me/guardrails
- * Body: { custom_guardrails: CustomGuardrail[] }
+ * Add, change or remove one custom guardrail
+ * PATCH /api/merchants/me/guardrails
+ * Body: { add: rule } | { update: rule } | { remove: id }
+ *
+ * This used to be a PUT of the whole list, so two open tabs deleted each
+ * other's rules.
  */
-merchants.put('/me/guardrails', async (c) => {
+merchants.patch('/me/guardrails', async (c) => {
+  const merchantId = c.get('merchantId') as string;
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+
+  let change: GuardrailChange;
+  if (typeof body.remove === 'string' && body.remove) {
+    change = { type: 'remove', id: body.remove };
+  } else if (body.add || body.update) {
+    const parsed = parseCustomGuardrail(body.add ?? body.update);
+    if ('error' in parsed) return c.json({ error: parsed.error }, 400);
+    change = { type: body.add ? 'add' : 'update', rule: parsed.rule };
+  } else {
+    return c.json({ error: 'add, update or remove is required' }, 400);
+  }
+
   try {
-    const merchantId = c.get('merchantId') as string;
-    const body = (await c.req.json()) as { custom_guardrails?: unknown[] };
-
-    if (!body || !Array.isArray(body.custom_guardrails)) {
-      return c.json({ error: 'custom_guardrails must be an array' }, 400);
+    const customGuardrails = await changeCustomGuardrails(merchantId, change);
+    if (!customGuardrails) {
+      return c.json({ error: 'This guardrail no longer exists' }, 404);
     }
-
-    const normalized: CustomGuardrail[] = [];
-    for (let i = 0; i < body.custom_guardrails.length; i++) {
-      const r = body.custom_guardrails[i] as Record<string, unknown>;
-      if (!r || typeof r.name !== 'string' || r.name.trim() === '') {
-        return c.json({ error: `custom_guardrails[${i}].name is required and must be a non-empty string` }, 400);
-      }
-      const apply_to = r.apply_to as string;
-      if (apply_to !== 'user_message' && apply_to !== 'ai_response' && apply_to !== 'both') {
-        return c.json({ error: `custom_guardrails[${i}].apply_to must be user_message, ai_response, or both` }, 400);
-      }
-      const match_type = r.match_type as string;
-      if (match_type !== 'keywords' && match_type !== 'phrase') {
-        return c.json({ error: `custom_guardrails[${i}].match_type must be keywords or phrase` }, 400);
-      }
-      let value: string[] | string;
-      if (match_type === 'phrase') {
-        value = typeof r.value === 'string' ? r.value.trim() : (Array.isArray(r.value) ? String((r.value as unknown[])[0] ?? '').trim() : '');
-        if (!value) {
-          return c.json({ error: `custom_guardrails[${i}].value must be a non-empty string for phrase` }, 400);
-        }
-      } else {
-        const raw = r.value;
-        if (Array.isArray(raw)) {
-          value = raw.map((v) => (typeof v === 'string' ? v.trim() : String(v).trim())).filter(Boolean);
-        } else if (typeof raw === 'string') {
-          value = raw.split(',').map((s) => s.trim()).filter(Boolean);
-        } else {
-          return c.json({ error: `custom_guardrails[${i}].value must be a string (comma-separated) or array of strings for keywords` }, 400);
-        }
-        if (value.length === 0) {
-          return c.json({ error: `custom_guardrails[${i}].value must have at least one keyword` }, 400);
-        }
-      }
-      const action = r.action as string;
-      if (action !== 'block' && action !== 'escalate') {
-        return c.json({ error: `custom_guardrails[${i}].action must be block or escalate` }, 400);
-      }
-      const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `custom-${Date.now()}-${i}`;
-      normalized.push({
-        id,
-        name: (r.name as string).trim(),
-        description: typeof r.description === 'string' ? (r.description as string).trim() : undefined,
-        apply_to: apply_to as 'user_message' | 'ai_response' | 'both',
-        match_type: match_type as 'keywords' | 'phrase',
-        value,
-        action: action as 'block' | 'escalate',
-        suggested_response: typeof r.suggested_response === 'string' ? (r.suggested_response as string).trim() : undefined,
-      });
-    }
-
-    const serviceClient = getSupabaseServiceClient();
-    const { data: merchant, error } = await serviceClient
-      .from('merchants')
-      .update({ guardrail_settings: { custom_guardrails: normalized } })
-      .eq('id', merchantId)
-      .select('guardrail_settings')
-      .single();
-
-    if (error) {
-      logger.error({ code: error.code, message: error.message, merchantId }, 'Failed to update guardrails');
-      return c.json({ error: 'Failed to update guardrails', message: 'Failed to update guardrails' }, 500);
-    }
-
-    const settings = (merchant?.guardrail_settings as { custom_guardrails?: CustomGuardrail[] }) ?? {};
-    return c.json({
-      system_guardrails: SYSTEM_GUARDRAILS,
-      custom_guardrails: Array.isArray(settings.custom_guardrails) ? settings.custom_guardrails : [],
-    });
+    return c.json({ system_guardrails: SYSTEM_GUARDRAILS, custom_guardrails: customGuardrails });
   } catch (error) {
-    return c.json({
-      error: 'Internal server error',
-    }, 500);
+    logger.error({ err: error, merchantId }, 'Failed to update guardrails');
+    return c.json({ error: 'Failed to update guardrails' }, 500);
   }
 });
 
@@ -571,10 +523,19 @@ merchants.get('/me/stats', async (c) => {
       .select('*', { count: 'exact', head: true })
       .eq('merchant_id', merchantId);
 
-    const { data: productRows } = await serviceClient
-      .from('products')
-      .select('id, name, raw_text, enriched_text')
-      .eq('merchant_id', merchantId);
+    const productRows = await fetchAllRows<{
+      id: string;
+      name: string;
+      raw_text: string | null;
+      enriched_text: string | null;
+    }>((from, to) =>
+      serviceClient
+        .from('products')
+        .select('id, name, raw_text, enriched_text')
+        .eq('merchant_id', merchantId)
+        .order('id')
+        .range(from, to)
+    );
 
     // The setup step is about the linked number, not about past conversations.
     const [replyStats, whatsappConnection] = await Promise.all([
@@ -657,9 +618,9 @@ merchants.get('/me/stats', async (c) => {
     const productKnowledgeHealthMap = await buildProductKnowledgeHealthMap(
       serviceClient,
       merchantId,
-      productRows || [],
+      productRows,
     );
-    const knowledgeHealth = summarizeMerchantKnowledgeHealth(productRows || [], productKnowledgeHealthMap);
+    const knowledgeHealth = summarizeMerchantKnowledgeHealth(productRows, productKnowledgeHealthMap);
 
     return c.json({
       kpis: {

@@ -894,13 +894,14 @@ export async function fetchMerchantGuardrails(request: Request) {
   };
 }
 
-export async function updateMerchantGuardrails(
+/** Adds or removes one rule; every other rule stays as stored. */
+export async function changeMerchantGuardrail(
   request: Request,
-  customGuardrails: MerchantGuardrail[]
+  change: { add: MerchantGuardrail } | { remove: string }
 ) {
   return internalMerchantRequest(request, '/api/merchants/me/guardrails', {
-    method: 'PUT',
-    body: JSON.stringify({ custom_guardrails: customGuardrails }),
+    method: 'PATCH',
+    body: JSON.stringify(change),
   });
 }
 

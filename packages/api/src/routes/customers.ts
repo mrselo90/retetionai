@@ -10,9 +10,22 @@ import { decryptPhone } from '../lib/encryption.js';
 import { logPersonalDataAccess } from '../lib/personalDataAudit.js';
 import { getCachedApiResponse, setCachedApiResponse } from '../lib/cache.js';
 import { buildCsv } from '../lib/csvExport.js';
+import { fetchAllRowsForIds } from '../lib/fetchAllRows.js';
 
 const customers = new Hono();
 const CUSTOMERS_CACHE_TTL_SECONDS = 15;
+
+type ServiceClient = ReturnType<typeof getSupabaseServiceClient>;
+
+const fetchOrderRows = (client: ServiceClient, userIds: string[]) =>
+  fetchAllRowsForIds<{ user_id: string; created_at: string | null }>(userIds, (ids, from, to) =>
+    client.from('orders').select('user_id, created_at').in('user_id', ids).order('id').range(from, to)
+  );
+
+const fetchConversationRows = (client: ServiceClient, userIds: string[]) =>
+  fetchAllRowsForIds<{ user_id: string }>(userIds, (ids, from, to) =>
+    client.from('conversations').select('user_id').in('user_id', ids).order('id').range(from, to)
+  );
 
 /**
  * Segments the list endpoint returns totals for, so the dashboard can label its
@@ -85,6 +98,7 @@ customers.get('/', async (c) => {
 
     const { data: users, count, error } = await query
       .order('created_at', { ascending: false })
+      .order('id')
       .range(offset, offset + limit - 1);
 
     if (error) {
@@ -99,8 +113,8 @@ customers.get('/', async (c) => {
     // counts — no rows cross the wire, which matters because a merchant's
     // customer table is unbounded.
     const [orderRows, convCounts, ...segmentTotals] = await Promise.all([
-      serviceClient.from('orders').select('user_id, created_at').in('user_id', userIds.length ? userIds : ['']),
-      serviceClient.from('conversations').select('user_id').in('user_id', userIds.length ? userIds : ['']),
+      fetchOrderRows(serviceClient, userIds),
+      fetchConversationRows(serviceClient, userIds),
       ...CHIP_SEGMENTS.map((seg) =>
         serviceClient
           .from('users')
@@ -112,7 +126,7 @@ customers.get('/', async (c) => {
 
     const orderCountMap = new Map<string, number>();
     const lastOrderMap = new Map<string, string>();
-    (orderRows.data || []).forEach((o: any) => {
+    orderRows.forEach((o: any) => {
       orderCountMap.set(o.user_id, (orderCountMap.get(o.user_id) || 0) + 1);
       const current = lastOrderMap.get(o.user_id);
       if (o.created_at && (!current || o.created_at > current)) {
@@ -126,7 +140,7 @@ customers.get('/', async (c) => {
     });
 
     const convCountMap = new Map<string, number>();
-    (convCounts.data || []).forEach((cv: any) => {
+    convCounts.forEach((cv: any) => {
       convCountMap.set(cv.user_id, (convCountMap.get(cv.user_id) || 0) + 1);
     });
 
@@ -213,6 +227,7 @@ customers.get('/export.csv', async (c) => {
 
       const { data: users, error } = await query
         .order('created_at', { ascending: false })
+        .order('id') // customers imported together share a created_at
         .range(offset, offset + EXPORT_PAGE_SIZE - 1);
 
       if (error) return c.json({ error: 'Failed to export customers' }, 500);
@@ -220,20 +235,20 @@ customers.get('/export.csv', async (c) => {
 
       const userIds = users.map((u: any) => u.id);
       const [orderRows, convRows] = await Promise.all([
-        serviceClient.from('orders').select('user_id, created_at').in('user_id', userIds),
-        serviceClient.from('conversations').select('user_id').in('user_id', userIds),
+        fetchOrderRows(serviceClient, userIds),
+        fetchConversationRows(serviceClient, userIds),
       ]);
 
       const orderCount = new Map<string, number>();
       const lastOrder = new Map<string, string>();
-      (orderRows.data || []).forEach((o: any) => {
+      orderRows.forEach((o: any) => {
         orderCount.set(o.user_id, (orderCount.get(o.user_id) || 0) + 1);
         const current = lastOrder.get(o.user_id);
         if (o.created_at && (!current || o.created_at > current)) lastOrder.set(o.user_id, o.created_at);
       });
 
       const convCount = new Map<string, number>();
-      (convRows.data || []).forEach((cv: any) => {
+      convRows.forEach((cv: any) => {
         convCount.set(cv.user_id, (convCount.get(cv.user_id) || 0) + 1);
       });
 

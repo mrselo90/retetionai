@@ -11,13 +11,13 @@ import {
   deleteMerchantDataFromAdminPanel,
   downloadCustomerDataExport,
   fetchCustomerDataExports,
+  changeMerchantGuardrail,
   fetchMerchantGuardrails,
   fetchMerchantMultiLangSettings,
   fetchMerchantOverviewFromRequest,
   fetchMerchantSettings,
   fetchWelcomePreview,
   settle,
-  updateMerchantGuardrails,
   type CustomerDataExport,
   type MerchantGuardrail,
   type MerchantSettingsRecord,
@@ -310,38 +310,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           String(formData.get('guardrail_suggested_response') || '').trim() || undefined,
       };
 
-      // The list is replaced as a whole, so read the stored rules here rather
-      // than trusting a copy posted by the page: a page that failed to load
-      // them posted an empty list and wiped every existing rule. If they can't
-      // be read, nothing is written.
-      const current = await fetchMerchantGuardrails(request);
-      const existing = Array.isArray(current?.custom_guardrails) ? current.custom_guardrails : null;
-      if (!existing) {
-        return {
-          ok: false,
-          intent,
-          error: "Couldn't load your current guardrails. Refresh and try again.",
-        } satisfies ActionResult;
-      }
-      await updateMerchantGuardrails(request, [...existing, newGuardrail]);
+      await changeMerchantGuardrail(request, { add: newGuardrail });
       return { ok: true, intent, message: 'Custom guardrail added.' } satisfies ActionResult;
     }
 
     if (intent === 'delete-guardrail') {
       const id = String(formData.get('guardrail_id') || '').trim();
-      // Read the stored list for the same reason as above.
-      const current = await fetchMerchantGuardrails(request);
-      if (!Array.isArray(current?.custom_guardrails)) {
-        return {
-          ok: false,
-          intent,
-          error: "Couldn't load your current guardrails. Refresh and try again.",
-        } satisfies ActionResult;
+      if (!id) {
+        return { ok: false, intent, error: 'Guardrail not found.' } satisfies ActionResult;
       }
-      await updateMerchantGuardrails(
-        request,
-        current.custom_guardrails.filter((rule) => rule.id !== id)
-      );
+      await changeMerchantGuardrail(request, { remove: id });
       return { ok: true, intent, message: 'Custom guardrail removed.' } satisfies ActionResult;
     }
 
