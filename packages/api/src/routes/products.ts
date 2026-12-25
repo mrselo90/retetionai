@@ -54,6 +54,7 @@ import { buildProductLanguageHealthMap } from '../lib/multiLangRag/productLangua
 import { ShopSettingsService } from '../lib/multiLangRag/shopSettingsService.js';
 import { getProductsCacheTtlSeconds } from '../lib/runtimeModelSettings.js';
 import { buildProductKnowledgeHealthMap } from '../lib/knowledgeHealth.js';
+import { fetchAllRows } from '../lib/fetchAllRows.js';
 
 const products = new Hono();
 const multiLangChunkShadowWrite = new MultiLangChunkShadowWriteService();
@@ -250,37 +251,45 @@ products.get('/', async (c) => {
     return c.json(cached);
   }
 
-  const { data: products, error } = await serviceClient
-    .from('products')
-    .select('*')
-    .eq('merchant_id', merchantId)
-    .order('created_at', { ascending: false });
-
-  if (error) {
+  let products: any[];
+  let instructionRows: Array<{ product_id: string; usage_instructions: string | null }>;
+  try {
+    [products, instructionRows] = await Promise.all([
+      fetchAllRows<any>((from, to) =>
+        serviceClient
+          .from('products')
+          .select('*')
+          .eq('merchant_id', merchantId)
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, to)
+      ),
+      fetchAllRows<{ product_id: string; usage_instructions: string | null }>((from, to) =>
+        serviceClient
+          .from('product_instructions')
+          .select('product_id, usage_instructions')
+          .eq('merchant_id', merchantId)
+          .order('id')
+          .range(from, to)
+      ),
+    ]);
+  } catch (err) {
+    logger.error({ err, merchantId }, 'Failed to fetch products');
     return c.json({ error: 'Failed to fetch products' }, 500);
-  }
-
-  const { data: instructionRows, error: instructionError } = await serviceClient
-    .from('product_instructions')
-    .select('product_id, usage_instructions')
-    .eq('merchant_id', merchantId);
-
-  if (instructionError) {
-    return c.json({ error: 'Failed to fetch product instructions' }, 500);
   }
 
   const settings = await new ShopSettingsService().getOrCreate(String(merchantId));
   const instructionByProductId = new Map(
-    (instructionRows || []).map((row) => [row.product_id as string, row.usage_instructions || ''])
+    instructionRows.map((row) => [row.product_id, row.usage_instructions || ''])
   );
   const [knowledgeHealthMap, languageHealthMap] = await Promise.all([
-    buildProductKnowledgeHealthMap(serviceClient, String(merchantId), products || []),
-    buildProductLanguageHealthMap(serviceClient, String(merchantId), products || [], {
+    buildProductKnowledgeHealthMap(serviceClient, String(merchantId), products),
+    buildProductLanguageHealthMap(serviceClient, String(merchantId), products, {
       requiredLanguages: settings.enabled_langs,
     }),
   ]);
   const payload = {
-    products: (products || []).map((product) => {
+    products: products.map((product) => {
       const knowledgeHealth = knowledgeHealthMap.get(product.id) || null;
       const languageHealth = languageHealthMap.get(product.id) || null;
       const hasGuidance = Boolean(String(instructionByProductId.get(product.id) || '').trim());
@@ -312,78 +321,80 @@ products.get('/', async (c) => {
   return c.json(payload);
 });
 
+/** Every instruction of the store, with the product it belongs to. */
+const fetchInstructionRows = (merchantId: string) =>
+  fetchAllRows<any>((from, to) =>
+    getSupabaseServiceClient()
+      .from('product_instructions')
+      .select(
+        'product_id, usage_instructions, recipe_summary, video_url, prevention_tips, created_at, updated_at, products(id, name, external_id)'
+      )
+      .eq('merchant_id', merchantId)
+      .order('id')
+      .range(from, to)
+  );
+
+const toInstruction = (r: any) => ({
+  product_id: r.product_id,
+  product_name: r.products?.name,
+  external_id: r.products?.external_id,
+  usage_instructions: r.usage_instructions,
+  recipe_summary: r.recipe_summary,
+  video_url: r.video_url,
+  prevention_tips: r.prevention_tips,
+});
+
+/**
+ * The store's products and instructions, for matching with Shopify's catalogue
+ * GET /api/products/mapping-index
+ */
+products.get('/mapping-index', async (c) => {
+  const merchantId = c.get('merchantId') as string;
+
+  try {
+    const [localProducts, rows] = await Promise.all([
+      fetchAllRows<{ id: string; external_id: string | null }>((from, to) =>
+        getSupabaseServiceClient()
+          .from('products')
+          .select('id, external_id')
+          .eq('merchant_id', merchantId)
+          .order('id')
+          .range(from, to)
+      ),
+      fetchInstructionRows(merchantId),
+    ]);
+    return c.json({
+      localProducts,
+      localProductCount: localProducts.length,
+      instructions: rows.map(toInstruction),
+    });
+  } catch (err) {
+    logger.error({ err, merchantId }, 'Failed to fetch mapping index');
+    return c.json({ error: 'Failed to fetch mapping index' }, 500);
+  }
+});
+
 /**
  * List product instructions for merchant (for UI)
  * GET /api/products/instructions/list
  * Must be before /:id to avoid "instructions" as id
  */
-products.get('/mapping-index', async (c) => {
-  const merchantId = c.get('merchantId');
-  const serviceClient = getSupabaseServiceClient();
-
-  const [{ data: products, error: productsError }, { data: rows, error: instructionsError }] =
-    await Promise.all([
-      serviceClient.from('products').select('id, external_id').eq('merchant_id', merchantId),
-      serviceClient
-        .from('product_instructions')
-        .select(
-          'product_id, usage_instructions, recipe_summary, video_url, prevention_tips, products(id, name, external_id)'
-        )
-        .eq('merchant_id', merchantId),
-    ]);
-
-  if (productsError || instructionsError) {
-    return c.json({ error: 'Failed to fetch mapping index' }, 500);
-  }
-
-  const instructions = (rows || []).map((r: any) => ({
-    product_id: r.product_id,
-    product_name: r.products?.name,
-    external_id: r.products?.external_id,
-    usage_instructions: r.usage_instructions,
-    recipe_summary: r.recipe_summary,
-    video_url: r.video_url,
-    prevention_tips: r.prevention_tips,
-  }));
-
-  return c.json({
-    localProducts: (products || []).map((product) => ({
-      id: product.id,
-      external_id: product.external_id,
-    })),
-    localProductCount: products?.length || 0,
-    instructions,
-  });
-});
-
 products.get('/instructions/list', async (c) => {
-  const merchantId = c.get('merchantId');
-  const serviceClient = getSupabaseServiceClient();
+  const merchantId = c.get('merchantId') as string;
 
-  const { data: rows, error } = await serviceClient
-    .from('product_instructions')
-    .select(
-      'product_id, usage_instructions, recipe_summary, video_url, prevention_tips, created_at, updated_at, products(id, name, external_id)'
-    )
-    .eq('merchant_id', merchantId);
-
-  if (error) {
+  try {
+    const rows = await fetchInstructionRows(merchantId);
+    return c.json({
+      instructions: rows.map((r) => ({
+        ...toInstruction(r),
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      })),
+    });
+  } catch (err) {
+    logger.error({ err, merchantId }, 'Failed to fetch instructions');
     return c.json({ error: 'Failed to fetch instructions' }, 500);
   }
-
-  const instructions = (rows || []).map((r: any) => ({
-    product_id: r.product_id,
-    product_name: r.products?.name,
-    external_id: r.products?.external_id,
-    usage_instructions: r.usage_instructions,
-    recipe_summary: r.recipe_summary,
-    video_url: r.video_url,
-    prevention_tips: r.prevention_tips,
-    created_at: r.created_at,
-    updated_at: r.updated_at,
-  }));
-
-  return c.json({ instructions });
 });
 
 /**

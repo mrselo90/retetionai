@@ -1,20 +1,53 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { Link } from '@/i18n/routing';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
+import { LanguageSwitch } from '@/components/site/LanguageSwitch';
+import { publicPath } from '@/lib/publicPages';
+import type { LandingCopy, RichText } from './copy';
+
+// ─── Language ───────────────────────────────────────────
+// The words come from the server page (copy.ts), in the page's language.
+const CopyContext = createContext<{ copy: LandingCopy; locale: string } | null>(null);
+
+function useCopy() {
+  const value = useContext(CopyContext);
+  if (!value) throw new Error('useCopy outside LandingPage');
+  return value;
+}
+
+/** Turkish sign-in goes through /tr, which also stores the language. */
+const loginHref = (locale: string) => (locale === 'tr' ? '/tr/login' : '/login');
+
+const Emphasised = ({ parts }: { parts: [string, string, string] }) => (
+  <>
+    {parts[0]}
+    <span className="em">{parts[1]}</span>
+    {parts[2]}
+  </>
+);
+
+const Rich = ({ text }: { text: RichText }) => (
+  <>
+    {text.map((part, i) =>
+      typeof part === 'string' ? (
+        part
+      ) : (
+        <Link
+          key={i}
+          href={part.href}
+          style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}
+        >
+          {part.text}
+        </Link>
+      )
+    )}
+  </>
+);
 
 // ─── Icon atoms ────────────────────────────────────────
 type IconName =
-  | 'arrow'
-  | 'chat'
-  | 'sparkle'
-  | 'chart'
-  | 'refresh'
-  | 'bolt'
-  | 'shield'
-  | 'sun'
-  | 'moon'
-  | 'check';
+  'arrow' | 'chat' | 'sparkle' | 'chart' | 'refresh' | 'bolt' | 'shield' | 'sun' | 'moon' | 'check';
 const PATHS: Record<IconName, React.ReactNode> = {
   arrow: (
     <path
@@ -143,7 +176,7 @@ const APP_STORE_URL = 'https://apps.shopify.com/recete';
 function InstallButton({
   className,
   onClick,
-  label = 'Install on Shopify',
+  label,
   style,
 }: {
   className: string;
@@ -151,6 +184,7 @@ function InstallButton({
   label?: string;
   style?: React.CSSProperties;
 }) {
+  const { copy } = useCopy();
   return (
     <a
       href={APP_STORE_URL}
@@ -160,21 +194,15 @@ function InstallButton({
       target="_blank"
       rel="noopener noreferrer"
     >
-      {label} <Icon name="arrow" size={13} />
+      {label ?? copy.install} <Icon name="arrow" size={13} />
     </a>
   );
 }
 
 // ─── NavBar ─────────────────────────────────────────────
-const NAV_LINKS = [
-  { href: '#how-it-works', label: 'How it works' },
-  { href: '#features', label: 'Features' },
-  { href: '#consent', label: 'GDPR' },
-  { href: '#pricing', label: 'Pricing' },
-  { href: '#faq', label: 'FAQ' },
-];
-
 function NavBar({ theme, onToggleTheme }: { theme: string; onToggleTheme: () => void }) {
+  const { copy, locale } = useCopy();
+  const t = copy.nav;
   const [menuOpen, setMenuOpen] = useState(false);
   const close = () => setMenuOpen(false);
 
@@ -184,10 +212,10 @@ function NavBar({ theme, onToggleTheme }: { theme: string; onToggleTheme: () => 
         <div className="lnav-logo">
           <div className="lnav-logo-mark">R</div>
           <span>Recete</span>
-          <span className="lnav-logo-tag">retention agent</span>
+          <span className="lnav-logo-tag">{t.tag}</span>
         </div>
         <nav className="lnav-links">
-          {NAV_LINKS.map((l) => (
+          {t.links.map((l) => (
             <a key={l.href} href={l.href}>
               {l.label}
             </a>
@@ -197,21 +225,22 @@ function NavBar({ theme, onToggleTheme }: { theme: string; onToggleTheme: () => 
           <button
             className="lbtn lbtn-outline lnav-theme-toggle"
             onClick={onToggleTheme}
-            aria-label="Toggle theme"
+            aria-label={t.toggleTheme}
             style={{ gap: 6, paddingLeft: 10, paddingRight: 12 }}
           >
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} />
-            <span style={{ fontSize: 13 }}>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            <span style={{ fontSize: 13 }}>{theme === 'dark' ? t.light : t.dark}</span>
           </button>
-          <Link href="/login" className="lbtn lbtn-ghost lnav-login">
-            Log in
-          </Link>
+          <LanguageSwitch path="/" locale={locale} className="lbtn lbtn-ghost lnav-login" />
+          <a href={loginHref(locale)} className="lbtn lbtn-ghost lnav-login">
+            {t.login}
+          </a>
           <InstallButton className="lbtn lbtn-primary lnav-cta-signup" />
           {/* Hamburger — mobile only */}
           <button
             className="lnav-hamburger"
             onClick={() => setMenuOpen((o) => !o)}
-            aria-label="Open menu"
+            aria-label={t.openMenu}
             aria-expanded={menuOpen}
           >
             <span />
@@ -224,21 +253,22 @@ function NavBar({ theme, onToggleTheme }: { theme: string; onToggleTheme: () => 
       {menuOpen && (
         <div className="lnav-mobile-menu">
           <div className="lnav-mobile-links">
-            {NAV_LINKS.map((l) => (
+            {t.links.map((l) => (
               <a key={l.href} href={l.href} onClick={close}>
                 {l.label}
               </a>
             ))}
           </div>
           <div className="lnav-mobile-actions">
-            <Link
-              href="/login"
+            <LanguageSwitch path="/" locale={locale} className="lbtn lbtn-ghost" />
+            <a
+              href={loginHref(locale)}
               className="lbtn lbtn-outline"
               style={{ width: '100%', justifyContent: 'center' }}
               onClick={close}
             >
-              Log in
-            </Link>
+              {t.login}
+            </a>
             <InstallButton
               className="lbtn lbtn-primary"
               style={{ width: '100%', justifyContent: 'center' }}
@@ -252,34 +282,7 @@ function NavBar({ theme, onToggleTheme }: { theme: string; onToggleTheme: () => 
 }
 
 // ─── Hero ────────────────────────────────────────────────
-const HERO_SCRIPT = [
-  {
-    side: 'in',
-    text: 'Hi! My new ceramic pan is sticking — am I doing something wrong?',
-    time: '10:42',
-  },
-  {
-    side: 'out',
-    text: 'Hey Lena 👋 happy to help. Quick check: are you pre-heating on medium or high?',
-    time: '10:42',
-    tick: true,
-  },
-  { side: 'in', text: "Usually high — that's how I did my old non-stick.", time: '10:43' },
-  {
-    side: 'out',
-    img: 'product guide · seasoning',
-    text: "Ceramic likes a slow warmup — try medium for 90s, then add fat. Here's the 30s guide.",
-    time: '10:43',
-    tick: true,
-  },
-  { side: 'in', text: 'Oh! Trying now. Thanks 🙏', time: '10:44' },
-  {
-    side: 'out',
-    text: "If it still sticks after that, tell me here and I'll get someone from the team.",
-    time: '10:44',
-    tick: true,
-  },
-];
+type ChatLine = LandingCopy['hero']['chat'][number];
 
 function TypingDots() {
   return (
@@ -291,7 +294,7 @@ function TypingDots() {
   );
 }
 
-function Bubble({ b }: { b: (typeof HERO_SCRIPT)[number] }) {
+function Bubble({ b }: { b: ChatLine }) {
   return (
     <div className={`lwa-bubble ${b.side}`}>
       {b.img && <div className="lwa-img">[ {b.img} ]</div>}
@@ -305,23 +308,25 @@ function Bubble({ b }: { b: (typeof HERO_SCRIPT)[number] }) {
 }
 
 function HeroPhone() {
+  const { copy } = useCopy();
+  const script = copy.hero.chat;
   const [shown, setShown] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // `typing` used to be state that the effect set synchronously, which cascades
   // renders. It is simply "the current step is an outgoing message", so it is
   // derived — the dots show for exactly the same 1100ms window as before.
-  const typing = shown < HERO_SCRIPT.length && HERO_SCRIPT[shown].side === 'out';
+  const typing = shown < script.length && script[shown].side === 'out';
 
   useEffect(() => {
-    if (shown >= HERO_SCRIPT.length) {
+    if (shown >= script.length) {
       const t = setTimeout(() => setShown(0), 3500);
       return () => clearTimeout(t);
     }
-    const delay = HERO_SCRIPT[shown].side === 'out' ? 1100 : 900;
+    const delay = script[shown].side === 'out' ? 1100 : 900;
     const t = setTimeout(() => setShown((s) => s + 1), delay);
     return () => clearTimeout(t);
-  }, [shown]);
+  }, [shown, script]);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -331,15 +336,15 @@ function HeroPhone() {
     <div className="lphone-wrap">
       <div className="lphone-tag" style={{ top: 50, left: -20 }}>
         <span className="ltdot" />
-        order #4821 · day 2
+        {copy.hero.tags[0]}
       </div>
       <div className="lphone-tag" style={{ top: 200, right: -40 }}>
         <span className="ltdot" />
-        intent: usage_question
+        {copy.hero.tags[1]}
       </div>
       <div className="lphone-tag" style={{ bottom: 70, left: -30 }}>
         <span className="ltdot" />
-        return prevented
+        {copy.hero.tags[2]}
       </div>
       <div className="lphone">
         <div className="lphone-screen">
@@ -348,18 +353,18 @@ function HeroPhone() {
             <div className="lwa-avatar">R</div>
             <div className="lwa-meta">
               <div className="lwa-name">Recete · Olive & Oak</div>
-              <div className="lwa-status">online · usually replies instantly</div>
+              <div className="lwa-status">{copy.phone.status}</div>
             </div>
           </div>
           <div className="lwa-body" ref={scrollRef}>
-            <div className="lwa-day">TODAY</div>
-            {HERO_SCRIPT.slice(0, shown).map((b, i) => (
+            <div className="lwa-day">{copy.phone.today}</div>
+            {script.slice(0, shown).map((b, i) => (
               <Bubble key={i} b={b} />
             ))}
             {typing && <TypingDots />}
           </div>
           <div className="lwa-footer">
-            <div className="lwa-input">Message</div>
+            <div className="lwa-input">{copy.phone.message}</div>
             <div className="lwa-send">➤</div>
           </div>
         </div>
@@ -369,6 +374,7 @@ function HeroPhone() {
 }
 
 function Hero() {
+  const t = useCopy().copy.hero;
   return (
     <section
       className="lsection lhero-section"
@@ -378,11 +384,10 @@ function Hero() {
         <div>
           <div className="leyebrow">
             <span className="ldot" />
-            <span>WhatsApp · Post-purchase AI</span>
+            <span>{t.eyebrow}</span>
           </div>
           <h1 className="lh-display" style={{ marginTop: 24 }}>
-            The retention agent <span className="em">that pays for itself</span> by stopping returns
-            before they happen.
+            <Emphasised parts={t.title} />
           </h1>
           <p
             style={{
@@ -393,9 +398,7 @@ function Hero() {
               lineHeight: 1.55,
             }}
           >
-            Recete is an AI assistant that lives on WhatsApp. It uses your product knowledge to
-            answer questions, send guides, and resolve issues — automatically, before they become
-            support tickets or refunds.
+            {t.body}
           </p>
           <div
             className="lhero-cta"
@@ -403,7 +406,7 @@ function Hero() {
           >
             <InstallButton className="lbtn lbtn-primary lbtn-lg" />
             <a href="#how-it-works" className="lbtn lbtn-outline lbtn-lg">
-              How it works
+              {t.howItWorks}
             </a>
           </div>
           <div
@@ -414,7 +417,7 @@ function Hero() {
               fontFamily: 'var(--font-mono, monospace)',
             }}
           >
-            Billed through Shopify · cancel anytime · ~15-min setup
+            {t.note}
           </div>
           {/* Product facts, not outcome figures: the numbers that used to sit here
               (−32% returns, 94% CSAT) were never measured. */}
@@ -430,11 +433,7 @@ function Hero() {
               flexWrap: 'wrap',
             }}
           >
-            {[
-              { k: '3', v: 'automatic check-ins per order' },
-              { k: '5', v: 'reply languages' },
-              { k: '24/7', v: 'answers on WhatsApp' },
-            ].map((item) => (
+            {t.facts.map((item) => (
               <span key={item.v} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ color: 'var(--link)', fontSize: 13, fontWeight: 500 }}>
                   {item.k}
@@ -455,14 +454,8 @@ function Hero() {
 // ─── ProofBar ────────────────────────────────────────────
 // Facts about the product. This used to be a row of store "logos" under
 // "Trusted by Shopify stores across the UK & EU" — none of them were customers.
-const PROOF_FACTS = [
-  'Shopify App Store app',
-  'Your own WhatsApp number',
-  'Consent checked before every message',
-  'UK company · data hosted in London',
-];
-
 function ProofBar() {
+  const t = useCopy().copy.proof;
   return (
     <section
       className="lproof-section"
@@ -481,10 +474,10 @@ function ProofBar() {
             lineHeight: 1.4,
           }}
         >
-          Built for Shopify merchants in the UK &amp; EU
+          {t.label}
         </div>
         <div className="lproof-logos">
-          {PROOF_FACTS.map((fact) => (
+          {t.facts.map((fact) => (
             <div
               key={fact}
               style={{
@@ -507,67 +500,27 @@ function ProofBar() {
 }
 
 // ─── Features ───────────────────────────────────────────
-const FEATURES = [
-  {
-    icon: 'chat' as IconName,
-    title: 'Post-purchase WhatsApp engagement',
-    body: 'Personalized messages at the moments that matter — a usage guide on delivery, then check-ins on day 3 and day 14. Set up once, sent for every order.',
-    tags: ['Delivery guide', 'Day 3 check-in', 'Day 14 follow-up'],
-  },
-  {
-    icon: 'sparkle' as IconName,
-    title: 'AI conversations grounded in your product',
-    body: 'Answers from your product pages and the usage instructions you add. Handles complaints, guides usage, and prevents returns — with a human handoff when it matters.',
-    tags: ['RAG pipeline', 'Intent detection', 'Human handoff'],
-  },
-  {
-    icon: 'chart' as IconName,
-    title: 'ROI dashboard, not vanity metrics',
-    body: 'Saved returns, repeat purchases, sentiment, RFM cohorts. See what your post-purchase messaging is actually worth.',
-    tags: ['ROI tracking', 'Sentiment', 'RFM cohorts'],
-  },
-  {
-    icon: 'refresh' as IconName,
-    title: 'Real-time order sync',
-    body: 'Orders and fulfilments arrive from Shopify as they happen, so each message goes out at the right moment — no spreadsheets.',
-    tags: ['Shopify webhooks', 'Delivery triggers', 'No manual export'],
-  },
-  {
-    icon: 'bolt' as IconName,
-    title: 'One-click install',
-    body: 'Install from the Shopify App Store, approve a plan in Shopify, and link your store’s WhatsApp number by scanning a QR code — no API keys. Templates ready out of the box, zero coding required.',
-    tags: ['App Store', 'QR link', 'Shopify billing'],
-  },
-  {
-    icon: 'shield' as IconName,
-    title: 'Consent-first and GDPR-ready',
-    body: 'Only customers who opted in are messaged, STOP works instantly, phone numbers are encrypted at rest, and every merchant gets our DPA. Customer data stays your data.',
-    tags: ['GDPR', 'Encrypted at rest', 'DPA included'],
-  },
-];
+const FEATURE_ICONS: IconName[] = ['chat', 'sparkle', 'chart', 'refresh', 'bolt', 'shield'];
 
 function Features() {
+  const t = useCopy().copy.features;
   return (
     <section id="features" className="lsection">
       <div className="lcontainer">
         <div className="lsection-head">
           <div>
-            <SectionMeta>Features</SectionMeta>
+            <SectionMeta>{t.eyebrow}</SectionMeta>
             <h2 className="lh-section">
-              Everything you need to turn one-time buyers into{' '}
-              <span className="em">repeat customers.</span>
+              <Emphasised parts={t.title} />
             </h2>
           </div>
-          <p className="llead">
-            Six modules — one calm dashboard. Pick the workflows you need, leave the rest off. No
-            feature creep, no agency required.
-          </p>
+          <p className="llead">{t.lead}</p>
         </div>
         <div className="lfeatures-grid">
-          {FEATURES.map((f, i) => (
+          {t.items.map((f, i) => (
             <div key={i} className="lfeature">
               <div className="lfeature-icon">
-                <Icon name={f.icon} size={18} />
+                <Icon name={FEATURE_ICONS[i]} size={18} />
               </div>
               <h3 style={{ fontSize: 17, fontWeight: 500, letterSpacing: '-0.015em', margin: 0 }}>
                 {f.title}
@@ -584,9 +537,9 @@ function Features() {
                 {f.body}
               </p>
               <div className="lfeature-tags">
-                {f.tags.map((t) => (
-                  <span key={t} className="lfeature-tag">
-                    {t}
+                {f.tags.map((tag) => (
+                  <span key={tag} className="lfeature-tag">
+                    {tag}
                   </span>
                 ))}
               </div>
@@ -599,92 +552,8 @@ function Features() {
 }
 
 // ─── Demo ───────────────────────────────────────────────
-const SCENARIOS = [
-  {
-    id: 'return',
-    title: 'Customer wants a return',
-    desc: 'Stick-test on a ceramic pan. Recete diagnoses, sends the guide, prevents the refund.',
-    script: [
-      {
-        side: 'in',
-        text: 'Hi — the pan you sent is sticking already. Can I return it?',
-        time: '10:42',
-      },
-      {
-        side: 'out',
-        text: 'Hey Lena, sorry to hear that. Ceramic just needs a different warm-up — can I send you the steps?',
-        time: '10:42',
-        tick: true,
-      },
-      { side: 'in', text: 'Sure', time: '10:43' },
-      {
-        side: 'out',
-        text: "Heat on medium for 90s, swirl 1 tsp of oil, then cook. If it still sticks, tell me here and I'll get someone from the team.",
-        time: '10:43',
-        tick: true,
-      },
-      { side: 'in', text: 'Trying now 🙏', time: '10:43' },
-    ],
-  },
-  {
-    id: 'photo',
-    title: 'Customer sends a photo',
-    desc: 'On Growth and Pro, Recete looks at the photo and answers from your product guide.',
-    script: [
-      {
-        side: 'in',
-        img: 'photo · coffee grounds',
-        text: 'Is this grind right for the filter?',
-        time: '08:15',
-      },
-      {
-        side: 'out',
-        text: 'That looks a little fine for filter, Mark. The guide for this coffee suggests medium, about like sea salt.',
-        time: '08:15',
-        tick: true,
-      },
-      { side: 'in', text: 'Ah, that explains the bitter taste', time: '08:16' },
-      {
-        side: 'out',
-        text: 'Exactly. Go two steps coarser and keep the brew around 3 minutes.',
-        time: '08:16',
-        tick: true,
-      },
-      { side: 'in', text: 'Brilliant, thanks.', time: '08:17' },
-    ],
-  },
-  {
-    id: 'checkin',
-    title: 'Day-14 check-in',
-    desc: 'Asks how it is going. A happy customer can get product suggestions; a problem goes to your team.',
-    script: [
-      {
-        side: 'out',
-        text: "Hi Selin — quick check-in. Two weeks in with the moisturiser, how's your skin feeling?",
-        time: '19:04',
-        tick: true,
-      },
-      { side: 'in', text: 'Genuinely good. Less dryness.', time: '19:11' },
-      {
-        side: 'out',
-        text: 'Love that. Keep using it morning and evening on slightly damp skin.',
-        time: '19:11',
-        tick: true,
-      },
-      {
-        side: 'out',
-        text: '1. Gentle cleanser: shop.example/cleanser',
-        time: '19:11',
-        tick: true,
-      },
-      { side: 'in', text: 'Oh nice, will have a look', time: '19:13' },
-    ],
-  },
-];
-
-type ScriptLine = { side: string; text: string; time: string; tick?: boolean; img?: string };
-
-function DemoPhone({ scenario }: { scenario: (typeof SCENARIOS)[number] }) {
+function DemoPhone({ scenario }: { scenario: LandingCopy['demo']['scenarios'][number] }) {
+  const { copy } = useCopy();
   const [shown, setShown] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -710,12 +579,12 @@ function DemoPhone({ scenario }: { scenario: (typeof SCENARIOS)[number] }) {
             <div className="lwa-avatar">R</div>
             <div className="lwa-meta">
               <div className="lwa-name">Recete · Demo</div>
-              <div className="lwa-status">example</div>
+              <div className="lwa-status">{copy.phone.demoStatus}</div>
             </div>
           </div>
           <div className="lwa-body" ref={ref}>
-            <div className="lwa-day">TODAY</div>
-            {(scenario.script.slice(0, shown) as ScriptLine[]).map((b, i) => (
+            <div className="lwa-day">{copy.phone.today}</div>
+            {scenario.script.slice(0, shown).map((b, i) => (
               <div key={i} className={`lwa-bubble ${b.side}`}>
                 {b.img && <div className="lwa-img">[ {b.img} ]</div>}
                 {b.text}
@@ -727,7 +596,7 @@ function DemoPhone({ scenario }: { scenario: (typeof SCENARIOS)[number] }) {
             ))}
           </div>
           <div className="lwa-footer">
-            <div className="lwa-input">Message</div>
+            <div className="lwa-input">{copy.phone.message}</div>
             <div className="lwa-send">➤</div>
           </div>
         </div>
@@ -737,22 +606,22 @@ function DemoPhone({ scenario }: { scenario: (typeof SCENARIOS)[number] }) {
 }
 
 function Demo() {
+  const t = useCopy().copy.demo;
   const [active, setActive] = useState(0);
   return (
     <section id="demo" className="lsection">
       <div className="lcontainer">
-        <SectionMeta>Example conversations</SectionMeta>
+        <SectionMeta>{t.eyebrow}</SectionMeta>
         <div className="ldemo-grid">
           <div className="ldemo-left">
             <h2 className="lh-section">
-              Three conversations <span className="em">your team doesn&apos;t have to have.</span>
+              <Emphasised parts={t.title} />
             </h2>
             <p className="llead" style={{ marginTop: 16 }}>
-              Each one represents a real moment in the post-purchase journey — and a real margin
-              point that Recete is protecting.
+              {t.lead}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 32 }}>
-              {SCENARIOS.map((s, i) => (
+              {t.scenarios.map((s, i) => (
                 <button
                   key={s.id}
                   className={`ldemo-scenario${active === i ? ' active' : ''}`}
@@ -800,7 +669,7 @@ function Demo() {
             className="ldemo-phone"
             style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}
           >
-            <DemoPhone key={SCENARIOS[active].id} scenario={SCENARIOS[active]} />
+            <DemoPhone key={t.scenarios[active].id} scenario={t.scenarios[active]} />
           </div>
         </div>
       </div>
@@ -810,20 +679,18 @@ function Demo() {
 
 // ─── HowItWorks ─────────────────────────────────────────
 function HowItWorks() {
+  const t = useCopy().copy.how;
   return (
     <section id="how-it-works" className="lsection">
       <div className="lcontainer">
         <div className="lsection-head lsection-head-nb">
           <div>
-            <SectionMeta>How it works</SectionMeta>
+            <SectionMeta>{t.eyebrow}</SectionMeta>
             <h2 className="lh-section">
-              Live in fifteen minutes. <span className="em">No agency, no engineer.</span>
+              <Emphasised parts={t.title} />
             </h2>
           </div>
-          <p className="llead">
-            Install the Shopify app, follow the three setup steps inside it, and Recete handles the
-            rest. The in-app checklist shows what is left.
-          </p>
+          <p className="llead">{t.lead}</p>
         </div>
         <div className="lhowit">
           <div className="lhow-step">
@@ -836,7 +703,7 @@ function HowItWorks() {
                 letterSpacing: '0.04em',
               }}
             >
-              01 · CONNECT
+              {t.connect.step}
             </div>
             <h3
               style={{
@@ -846,7 +713,7 @@ function HowItWorks() {
                 margin: '0 0 10px',
               }}
             >
-              Install from the Shopify App Store
+              {t.connect.title}
             </h3>
             <p
               style={{
@@ -857,14 +724,15 @@ function HowItWorks() {
                 maxWidth: 320,
               }}
             >
-              Approve the plan in Shopify, then link your WhatsApp number by scanning a QR code.
-              Recete reads your catalog and new orders through the official Shopify API.
+              {t.connect.body}
             </p>
             <div className="lhow-visual" style={{ display: 'grid', gap: 8 }}>
               <div style={{ color: 'var(--link-3)' }}>$ shopify install recete</div>
-              <div style={{ color: 'var(--laccent-ink)' }}>→ plan approved in Shopify</div>
-              <div style={{ color: 'var(--laccent-ink)' }}>→ WhatsApp · your number linked</div>
-              <div style={{ color: 'var(--laccent-ink)' }}>→ products · synced</div>
+              {t.connect.done.map((line) => (
+                <div key={line} style={{ color: 'var(--laccent-ink)' }}>
+                  → {line}
+                </div>
+              ))}
             </div>
           </div>
           <div className="lhow-step">
@@ -877,7 +745,7 @@ function HowItWorks() {
                 letterSpacing: '0.04em',
               }}
             >
-              02 · TEACH
+              {t.teach.step}
             </div>
             <h3
               style={{
@@ -887,7 +755,7 @@ function HowItWorks() {
                 margin: '0 0 10px',
               }}
             >
-              Teach it your products
+              {t.teach.title}
             </h3>
             <p
               style={{
@@ -898,22 +766,14 @@ function HowItWorks() {
                 maxWidth: 320,
               }}
             >
-              Recete reads your product pages. Add usage instructions and return-prevention tips
-              where it matters, then pick a bot name, tone and welcome message.
+              {t.teach.body}
             </p>
             <div className="lhow-visual" style={{ display: 'grid', gap: 8 }}>
-              <div>
-                product pages <span style={{ color: 'var(--laccent-ink)' }}>· read</span>
-              </div>
-              <div>
-                usage instructions <span style={{ color: 'var(--laccent-ink)' }}>· added</span>
-              </div>
-              <div>
-                return tips <span style={{ color: 'var(--laccent-ink)' }}>· added</span>
-              </div>
-              <div>
-                welcome message <span style={{ color: 'var(--laccent-ink)' }}>· ready</span>
-              </div>
+              {t.teach.done.map(([what, state]) => (
+                <div key={what}>
+                  {what} <span style={{ color: 'var(--laccent-ink)' }}>· {state}</span>
+                </div>
+              ))}
             </div>
           </div>
           <div className="lhow-step">
@@ -926,7 +786,7 @@ function HowItWorks() {
                 letterSpacing: '0.04em',
               }}
             >
-              03 · MEASURE
+              {t.measure.step}
             </div>
             <h3
               style={{
@@ -936,7 +796,7 @@ function HowItWorks() {
                 margin: '0 0 10px',
               }}
             >
-              Go live and measure
+              {t.measure.title}
             </h3>
             <p
               style={{
@@ -947,23 +807,16 @@ function HowItWorks() {
                 maxWidth: 320,
               }}
             >
-              Delivered orders start the conversation. Saved returns, reorders and customer
-              sentiment show up in your dashboard. Cancel any time from Shopify.
+              {t.measure.body}
             </p>
             <div className="lhow-visual" style={{ display: 'grid', gap: 6 }}>
-              <div style={{ color: 'var(--link-3)' }}>example figures</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>saved returns</span>
-                <span style={{ color: 'var(--laccent-ink)' }}>12</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>repeat purchases</span>
-                <span style={{ color: 'var(--laccent-ink)' }}>31</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>resolved conversations</span>
-                <span style={{ color: 'var(--laccent-ink)' }}>148</span>
-              </div>
+              <div style={{ color: 'var(--link-3)' }}>{t.measure.example}</div>
+              {t.measure.figures.map(([label, value]) => (
+                <div key={label} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>{label}</span>
+                  <span style={{ color: 'var(--laccent-ink)' }}>{value}</span>
+                </div>
+              ))}
               <div
                 style={{
                   display: 'flex',
@@ -972,8 +825,8 @@ function HowItWorks() {
                   borderTop: '1px solid var(--lline)',
                 }}
               >
-                <span>average sentiment</span>
-                <span style={{ fontWeight: 600 }}>positive</span>
+                <span>{t.measure.sentiment[0]}</span>
+                <span style={{ fontWeight: 600 }}>{t.measure.sentiment[1]}</span>
               </div>
             </div>
           </div>
@@ -985,39 +838,22 @@ function HowItWorks() {
 
 // ─── Consent & GDPR ─────────────────────────────────────
 // Replaces a testimonials section whose quotes, names and metrics were made up.
-const CONSENT_POINTS = [
-  {
-    title: 'Only customers who opted in',
-    body: 'Recete messages customers who agreed to WhatsApp messages, for example with the opt-in on your Thank you page, and checks again right before every scheduled message.',
-  },
-  {
-    title: 'STOP works instantly',
-    body: 'A customer can reply STOP (or ask in their own words) and every message still scheduled for them is cancelled.',
-  },
-  {
-    title: 'Your data, handled in the UK',
-    body: 'Database and app run in London. Phone numbers are encrypted at rest, and every merchant gets our Data Processing Addendum.',
-  },
-];
-
 function Consent() {
+  const t = useCopy().copy.consent;
   return (
     <section id="consent" className="lsection">
       <div className="lcontainer">
         <div className="lsection-head lsection-head-nb">
           <div>
-            <SectionMeta>Consent &amp; GDPR</SectionMeta>
+            <SectionMeta>{t.eyebrow}</SectionMeta>
             <h2 className="lh-section">
-              Messages your customers <span className="em">actually want.</span>
+              <Emphasised parts={t.title} />
             </h2>
           </div>
-          <p className="llead">
-            Post-purchase messages only work when customers want them. Recete is built around
-            consent, and gives you a checklist and a privacy-policy paragraph for your store.
-          </p>
+          <p className="llead">{t.lead}</p>
         </div>
         <div className="ltest-grid ltest-grid-mt">
-          {CONSENT_POINTS.map((point) => (
+          {t.points.map((point) => (
             <div key={point.title} className="ltest">
               <div className="lfeature-icon">
                 <Icon name="shield" size={18} />
@@ -1040,7 +876,7 @@ function Consent() {
         </div>
         <div style={{ marginTop: 24 }}>
           <Link href="/whatsapp-gdpr" className="lbtn lbtn-outline">
-            WhatsApp &amp; GDPR checklist <Icon name="arrow" size={13} />
+            {t.checklist} <Icon name="arrow" size={13} />
           </Link>
         </div>
       </div>
@@ -1049,73 +885,34 @@ function Consent() {
 }
 
 // ─── Pricing ─────────────────────────────────────────────
+// Names and prices are the same in every language; the rest is in copy.ts, in this order.
 const PLANS = [
-  {
-    name: 'Starter',
-    desc: 'For lean teams validating post-purchase support and retention.',
-    monthly: 29,
-    annual: 290,
-    featured: false,
-    features: [
-      '150 AI answers to customer questions / month',
-      'Up to 20 products with usage guides',
-
-      'Your own WhatsApp number',
-      'Basic analytics',
-    ],
-    cta: 'Install on Shopify',
-  },
-  {
-    name: 'Growth',
-    desc: 'For growing merchants with daily orders and customers who send photos.',
-    monthly: 69,
-    annual: 690,
-    featured: true,
-    features: [
-      'Everything in Starter',
-      '1,000 AI answers to customer questions / month',
-      'Up to 500 products with usage guides',
-      'Understands photos customers send',
-      'Product link suggestions in conversations',
-    ],
-    cta: 'Install on Shopify',
-  },
-  {
-    name: 'Pro',
-    desc: 'For high-volume brands that want room to grow and hands-on help.',
-    monthly: 169,
-    annual: 1690,
-    featured: false,
-    features: [
-      'Everything in Growth',
-      '3,000 AI answers to customer questions / month',
-      'Unlimited products with usage guides',
-      'Customer reply rate in Analytics',
-      'Priority setup and support',
-    ],
-    cta: 'Talk to sales',
-  },
+  { name: 'Starter', monthly: 29, annual: 290, featured: false, sales: false },
+  { name: 'Growth', monthly: 69, annual: 690, featured: true, sales: false },
+  { name: 'Pro', monthly: 169, annual: 1690, featured: false, sales: true },
 ];
 
 function Pricing() {
+  const { copy, locale } = useCopy();
+  const t = copy.pricing;
   const [yearly, setYearly] = useState(false);
   return (
     <section id="pricing" className="lsection">
       <div className="lcontainer">
         <div className="lsection-head lsection-head-nb">
           <div>
-            <SectionMeta>Pricing</SectionMeta>
+            <SectionMeta>{t.eyebrow}</SectionMeta>
             <h2 className="lh-section">
-              Simple, transparent pricing. <span className="em">No hidden fees.</span>
+              <Emphasised parts={t.title} />
             </h2>
           </div>
           <div>
             <div className="lprice-toggle">
               <button className={!yearly ? 'on' : ''} onClick={() => setYearly(false)}>
-                Monthly
+                {t.monthly}
               </button>
               <button className={yearly ? 'on' : ''} onClick={() => setYearly(true)}>
-                Annual{' '}
+                {t.annual}{' '}
                 <span
                   style={{
                     fontFamily: 'var(--font-mono, monospace)',
@@ -1124,14 +921,14 @@ function Pricing() {
                     marginLeft: 4,
                   }}
                 >
-                  save 2mo
+                  {t.annualSaving}
                 </span>
               </button>
             </div>
           </div>
         </div>
         <div className="lprice-grid">
-          {PLANS.map((p) => (
+          {PLANS.map((p, i) => (
             <div
               key={p.name}
               className={`lprice-col${p.featured ? ' featured' : ''}`}
@@ -1152,7 +949,7 @@ function Pricing() {
                     letterSpacing: '0.03em',
                   }}
                 >
-                  Recommended
+                  {t.recommended}
                 </div>
               )}
               <div
@@ -1168,35 +965,34 @@ function Pricing() {
                 {p.name}
               </div>
               <div style={{ fontSize: 13, color: 'var(--link-3)', lineHeight: 1.5, minHeight: 38 }}>
-                {p.desc}
+                {t.plans[i].desc}
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
                 <span
                   style={{ fontSize: 42, fontWeight: 500, letterSpacing: '-0.03em', lineHeight: 1 }}
                 >
-                  ${yearly ? p.annual : p.monthly}
+                  {money(copy, yearly ? p.annual : p.monthly)}
                 </span>
                 <span style={{ fontSize: 13, color: 'var(--link-3)' }}>
-                  / {yearly ? 'year' : 'month'}
+                  / {yearly ? t.perYear : t.perMonth}
                 </span>
               </div>
               <ul className="lprice-features">
-                {p.features.map((f) => (
+                {t.plans[i].features.map((f) => (
                   <li key={f}>{f}</li>
                 ))}
               </ul>
-              {p.cta === 'Talk to sales' ? (
+              {p.sales ? (
                 <Link
-                  href="/contact"
+                  href={publicPath('/contact', locale)}
                   className={`lbtn ${p.featured ? 'lbtn-primary' : 'lbtn-outline'}`}
                   style={{ marginTop: 8 }}
                 >
-                  {p.cta} <Icon name="arrow" size={13} />
+                  {t.talkToSales} <Icon name="arrow" size={13} />
                 </Link>
               ) : (
                 <InstallButton
                   className={`lbtn ${p.featured ? 'lbtn-primary' : 'lbtn-outline'}`}
-                  label={p.cta}
                   style={{ marginTop: 8 }}
                 />
               )}
@@ -1204,12 +1000,11 @@ function Pricing() {
           ))}
         </div>
         <p style={{ marginTop: 24, fontSize: 13, color: 'var(--link-3)', textAlign: 'center' }}>
-          At a $40 average order, preventing{' '}
-          <strong style={{ color: 'var(--link)' }}>two returns</strong> a month covers the Growth
-          plan. Billed through your Shopify invoice. Every plan includes our DPA and email support.
+          {t.breakEven[0]}
+          <strong style={{ color: 'var(--link)' }}>{t.breakEven[1]}</strong>
+          {t.breakEven[2]}
           <br />
-          Messages after delivery don&apos;t count toward the monthly answers. When those are used
-          up, new questions go to your team, with no extra charges.
+          {t.quota}
         </p>
       </div>
     </section>
@@ -1217,9 +1012,12 @@ function Pricing() {
 }
 
 // ─── ROI Calculator ──────────────────────────────────────
-const fmt = (n: number) => Math.round(n).toLocaleString('en-GB');
+const money = (copy: LandingCopy, amount: number) =>
+  copy.money.replace('{n}', Math.round(amount).toLocaleString(copy.numberLocale));
 
 function ROICalc() {
+  const { copy } = useCopy();
+  const t = copy.roi;
   const [orders, setOrders] = useState(800);
   const [aov, setAov] = useState(75);
   const [returnRate, setReturnRate] = useState(15);
@@ -1236,15 +1034,12 @@ function ROICalc() {
       <div className="lcontainer">
         <div className="lsection-head lsection-head-nb">
           <div>
-            <SectionMeta>ROI calculator</SectionMeta>
+            <SectionMeta>{t.eyebrow}</SectionMeta>
             <h2 className="lh-section">
-              Run your numbers. <span className="em">It&apos;s not a leap of faith.</span>
+              <Emphasised parts={t.title} />
             </h2>
           </div>
-          <p className="llead">
-            An illustrative estimate, not a promise. Set the sliders to your store; the assumptions
-            are listed underneath.
-          </p>
+          <p className="llead">{t.lead}</p>
         </div>
         <div
           className="lroi-grid"
@@ -1267,8 +1062,8 @@ function ROICalc() {
           >
             {[
               {
-                label: 'Monthly orders',
-                val: fmt(orders),
+                label: t.orders,
+                val: orders.toLocaleString(copy.numberLocale),
                 min: 100,
                 max: 10000,
                 step: 50,
@@ -1277,8 +1072,8 @@ function ROICalc() {
                 unit: '',
               },
               {
-                label: 'Average order value',
-                val: `$${aov}`,
+                label: t.orderValue,
+                val: money(copy, aov),
                 min: 15,
                 max: 400,
                 step: 5,
@@ -1287,8 +1082,8 @@ function ROICalc() {
                 unit: '',
               },
               {
-                label: 'Current return rate',
-                val: `${returnRate}%`,
+                label: t.returnRate,
+                val: t.percent.replace('{n}', String(returnRate)),
                 min: 2,
                 max: 40,
                 step: 1,
@@ -1342,9 +1137,7 @@ function ROICalc() {
                 fontFamily: 'var(--font-mono, monospace)',
               }}
             >
-              Assumptions (not measured results): 32% return reduction · 14% repeat lift on 35%
-              margin · 65% of post-purchase tickets handled automatically at 7min each, $38/hour
-              support cost.
+              {t.assumptions}
             </div>
           </div>
           <div
@@ -1366,20 +1159,21 @@ function ROICalc() {
                 textTransform: 'uppercase',
               }}
             >
-              Illustrative monthly recovery
+              {t.resultLabel}
             </div>
-            <div className="lroi-result">
-              <span
-                style={{ fontSize: 28, color: 'var(--link-3)', marginRight: 2, fontWeight: 400 }}
-              >
-                $
-              </span>
-              {fmt(total)}
-            </div>
+            <div className="lroi-result">{money(copy, total)}</div>
             <div style={{ fontSize: 13.5, color: 'var(--link-2)', lineHeight: 1.5 }}>
-              That would be a{' '}
-              <strong style={{ color: 'var(--link)' }}>{roi.toFixed(1)}× return</strong> on the
-              Growth plan at $69/mo, if these assumptions hold for your store.
+              {t.result[0]}
+              <strong style={{ color: 'var(--link)' }}>
+                {t.result[1].replace(
+                  '{n}',
+                  roi.toLocaleString(copy.numberLocale, {
+                    minimumFractionDigits: 1,
+                    maximumFractionDigits: 1,
+                  })
+                )}
+              </strong>
+              {t.result[2]}
             </div>
             <div
               style={{
@@ -1392,10 +1186,10 @@ function ROICalc() {
               }}
             >
               {[
-                { k: 'saved returns', v: `$${fmt(savedReturnRevenue)}` },
-                { k: 'repeat-purchase lift', v: `$${fmt(repeatLift)}` },
-                { k: 'support hours saved', v: `$${fmt(supportSavings)}` },
-                { k: 'monthly total', v: `$${fmt(total)}`, bold: true },
+                { k: t.savedReturns, v: money(copy, savedReturnRevenue) },
+                { k: t.repeatLift, v: money(copy, repeatLift) },
+                { k: t.supportSaved, v: money(copy, supportSavings) },
+                { k: t.total, v: money(copy, total), bold: true },
               ].map((row, i) => (
                 <div
                   key={i}
@@ -1422,76 +1216,20 @@ function ROICalc() {
 }
 
 // ─── FAQ ─────────────────────────────────────────────────
-const FAQS: Array<{ q: string; a: React.ReactNode }> = [
-  {
-    q: 'How do I get started?',
-    a: 'Install Recete from the Shopify App Store and approve a plan in Shopify. The app then walks you through the rest — product instructions, welcome message — with a checklist that shows what is left. Most merchants finish in about fifteen minutes.',
-  },
-  {
-    q: 'Which customers will Recete message?',
-    a: (
-      <>
-        Only customers who agreed to WhatsApp messages. Email or SMS marketing consent does not
-        count, so add the WhatsApp opt-in block to your Thank you page. Consent is checked again
-        right before every scheduled message, and customers can reply STOP at any time. Our{' '}
-        <Link href="/whatsapp-gdpr" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
-          WhatsApp &amp; GDPR checklist
-        </Link>{' '}
-        covers collecting consent and what to put in your privacy policy.
-      </>
-    ),
-  },
-  {
-    q: 'Do I need a support team to use Recete?',
-    a: 'No. Recete is designed to reduce the manual support workload of a small team, not assume you have one. You can still enable human handoff for escalations or sensitive conversations.',
-  },
-  {
-    q: 'How exactly does Recete reduce returns?',
-    a: "By sending proactive, timely WhatsApp messages with usage guidance and follow-ups that answer common questions before they become return requests. Many returns aren't about defective products — they're about confused customers.",
-  },
-  {
-    q: 'Is customer data secure and GDPR-compliant?',
-    a: (
-      <>
-        Recete acts as your data processor under our{' '}
-        <Link
-          href="/data-processing-addendum"
-          style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}
-        >
-          DPA
-        </Link>
-        . Data is encrypted in transit, phone numbers are encrypted at rest, and the database and
-        app run in London. Shopify&apos;s customer data and deletion requests are handled
-        automatically. The full list of providers is in our{' '}
-        <Link
-          href="/privacy#sub-processors"
-          style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}
-        >
-          Privacy Policy
-        </Link>
-        .
-      </>
-    ),
-  },
-  {
-    q: 'Which languages does the AI support?',
-    a: "English, Turkish, German, Hungarian and Greek. You choose which ones your store replies in, and Recete answers in the customer's language when it is one of them.",
-  },
-];
-
 function FAQ() {
+  const t = useCopy().copy.faq;
   const [open, setOpen] = useState<number>(0);
   return (
     <section id="faq" className="lsection">
       <div className="lcontainer">
-        <SectionMeta>FAQ</SectionMeta>
+        <SectionMeta>{t.eyebrow}</SectionMeta>
         <div className="lfaq-grid">
           <div>
             <h2 className="lh-section" style={{ fontSize: 'clamp(24px, 3vw, 32px)' }}>
-              Common questions from merchants.
+              {t.title}
             </h2>
             <p style={{ fontSize: 14, color: 'var(--link-3)', marginTop: 16, maxWidth: 320 }}>
-              Can&apos;t find what you&apos;re looking for?{' '}
+              {t.more}{' '}
               <a
                 href="mailto:recete@recete.co.uk"
                 style={{
@@ -1511,13 +1249,15 @@ function FAQ() {
               borderTop: '1px solid var(--lline)',
             }}
           >
-            {FAQS.map((f, i) => (
+            {t.items.map((f, i) => (
               <div key={i} className={`lfaq-item${open === i ? ' open' : ''}`}>
                 <button className="lfaq-q" onClick={() => setOpen(open === i ? -1 : i)}>
                   <span>{f.q}</span>
                   <span className="lfaq-icon">+</span>
                 </button>
-                <div className="lfaq-a">{f.a}</div>
+                <div className="lfaq-a">
+                  <Rich text={f.a} />
+                </div>
               </div>
             ))}
           </div>
@@ -1529,6 +1269,8 @@ function FAQ() {
 
 // ─── Final CTA ───────────────────────────────────────────
 function FinalCTA() {
+  const { copy, locale } = useCopy();
+  const t = copy.cta;
   return (
     <section className="lfinalcta" style={{ textAlign: 'center', position: 'relative' }}>
       <div
@@ -1544,7 +1286,7 @@ function FinalCTA() {
       >
         <div className="leyebrow">
           <span className="ldot" />
-          <span>Post-purchase AI · WhatsApp</span>
+          <span>{t.eyebrow}</span>
         </div>
         <h2
           className="lcta-title"
@@ -1556,16 +1298,15 @@ function FinalCTA() {
             margin: 0,
           }}
         >
-          Stop losing margin <span className="em">after checkout.</span>
+          <Emphasised parts={t.title} />
         </h2>
         <p className="llead" style={{ textAlign: 'center' }}>
-          Install Recete in about fifteen minutes and start looking after every order you&apos;ve
-          worked so hard to win.
+          {t.lead}
         </p>
         <div className="lfinalcta-btns" style={{ marginTop: 8 }}>
           <InstallButton className="lbtn lbtn-primary lbtn-lg" />
-          <Link href="/contact" className="lbtn lbtn-outline lbtn-lg">
-            Contact us
+          <Link href={publicPath('/contact', locale)} className="lbtn lbtn-outline lbtn-lg">
+            {t.contact}
           </Link>
         </div>
         <div
@@ -1576,7 +1317,7 @@ function FinalCTA() {
             marginTop: 4,
           }}
         >
-          Billed through Shopify · cancel anytime
+          {t.note}
         </div>
       </div>
     </section>
@@ -1585,6 +1326,8 @@ function FinalCTA() {
 
 // ─── Footer ──────────────────────────────────────────────
 function LandingFooter() {
+  const { copy, locale } = useCopy();
+  const t = copy.footer;
   return (
     <footer
       className="lfooter-wrap"
@@ -1606,8 +1349,7 @@ function LandingFooter() {
                 lineHeight: 1.55,
               }}
             >
-              Post-purchase AI on WhatsApp. We help e-commerce merchants reduce returns, boost
-              repeat purchases, and protect margin after checkout.
+              {t.about}
             </p>
             <div
               style={{
@@ -1629,60 +1371,36 @@ function LandingFooter() {
             </div>
           </div>
           <div className="lfooter-col">
-            <h4>Product</h4>
+            <h4>{t.product}</h4>
             <ul>
+              {t.productLinks.map((l) => (
+                <li key={l.href}>
+                  <a href={l.href}>{l.label}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="lfooter-col">
+            <h4>{t.company}</h4>
+            <ul>
+              {t.companyLinks.map((l) => (
+                <li key={l.href}>
+                  <Link href={publicPath(l.href, locale)}>{l.label}</Link>
+                </li>
+              ))}
               <li>
-                <a href="#features">Features</a>
-              </li>
-              <li>
-                <a href="#how-it-works">How it works</a>
-              </li>
-              <li>
-                <a href="#pricing">Pricing</a>
-              </li>
-              <li>
-                <a href="#demo">Demo</a>
-              </li>
-              <li>
-                <a href="#roi">ROI calculator</a>
+                <LanguageSwitch path="/" locale={locale} />
               </li>
             </ul>
           </div>
           <div className="lfooter-col">
-            <h4>Company</h4>
+            <h4>{t.legal}</h4>
             <ul>
-              <li>
-                <Link href="/about">About</Link>
-              </li>
-              <li>
-                <Link href="/help">Help</Link>
-              </li>
-              <li>
-                <Link href="/contact">Contact</Link>
-              </li>
-            </ul>
-          </div>
-          <div className="lfooter-col">
-            <h4>Legal</h4>
-            <ul>
-              <li>
-                <Link href="/privacy">Privacy</Link>
-              </li>
-              <li>
-                <Link href="/terms">Terms</Link>
-              </li>
-              <li>
-                <Link href="/cookie-policy">Cookies</Link>
-              </li>
-              <li>
-                <Link href="/data-processing-addendum">DPA</Link>
-              </li>
-              <li>
-                <Link href="/whatsapp-gdpr">WhatsApp &amp; GDPR</Link>
-              </li>
-              <li>
-                <Link href="/security">Security</Link>
-              </li>
+              {t.legalLinks.map((l) => (
+                <li key={l.href}>
+                  <Link href={l.href}>{l.label}</Link>
+                </li>
+              ))}
             </ul>
           </div>
         </div>
@@ -1701,7 +1419,7 @@ function LandingFooter() {
             color: 'var(--link-3)',
           }}
         >
-          <div>© 2026 Recete Ltd — built for e-commerce in London.</div>
+          <div>{t.copyright}</div>
           <div className="lfooter-badges" style={{ display: 'flex', gap: 12 }}>
             {['GDPR', 'Shopify Partner'].map((b) => (
               <span
@@ -1735,24 +1453,26 @@ function LandingFooter() {
 }
 
 // ─── Main LandingPage ────────────────────────────────────
-export function LandingPage() {
+export function LandingPage({ copy, locale }: { copy: LandingCopy; locale: string }) {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   return (
-    <div className="landing" data-theme={theme}>
-      <NavBar theme={theme} onToggleTheme={toggleTheme} />
-      <Hero />
-      <ProofBar />
-      <HowItWorks />
-      <Features />
-      <Demo />
-      <Consent />
-      <Pricing />
-      <ROICalc />
-      <FAQ />
-      <FinalCTA />
-      <LandingFooter />
-    </div>
+    <CopyContext.Provider value={{ copy, locale }}>
+      <div className="landing" data-theme={theme}>
+        <NavBar theme={theme} onToggleTheme={toggleTheme} />
+        <Hero />
+        <ProofBar />
+        <HowItWorks />
+        <Features />
+        <Demo />
+        <Consent />
+        <Pricing />
+        <ROICalc />
+        <FAQ />
+        <FinalCTA />
+        <LandingFooter />
+      </div>
+    </CopyContext.Provider>
   );
 }

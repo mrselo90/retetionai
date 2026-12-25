@@ -72,7 +72,7 @@ describe('Products Endpoints', () => {
     const product2 = await testDb.createProduct('test-merchant-id', { name: 'Product 2' });
 
     // Mock Supabase response for list
-    mockSupabaseClient.from('products').select().eq().order.mockResolvedValue({
+    mockSupabaseClient.from('products').range.mockResolvedValue({
       data: [product1, product2],
       error: null
     });
@@ -360,7 +360,7 @@ describe('Products Endpoints', () => {
 
   describe('Instruction Endpoints', () => {
     it('should list instructions', async () => {
-      mockSupabaseClient.from('product_instructions').select().eq.mockResolvedValue({
+      mockSupabaseClient.from('product_instructions').range.mockResolvedValue({
         data: [
           { product_id: 'p1', usage_instructions: 'Use it', products: { name: 'P1' } }
         ],

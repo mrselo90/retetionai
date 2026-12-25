@@ -191,6 +191,42 @@ billing.post('/subscribe', validateBody(subscribeSchema), async (c) => {
   });
 });
 
+/** The numeric part of a charge id or AppSubscription GID, for comparing the two forms. */
+function chargeIdKey(id: string | number | null | undefined): string | null {
+  if (id === null || id === undefined) return null;
+  const raw = String(id).trim();
+  if (!raw) return null;
+  return raw.match(/\d+$/)?.[0] ?? raw;
+}
+
+const SHOPIFY_CANCEL_FAILED = {
+  error: 'ShopifyCancelFailed',
+  message: 'Shopify did not cancel the charge. Nothing was changed. Try again, or cancel from Shopify.',
+} as const;
+
+type ShopifyCredentials = { shop: string; accessToken: string };
+
+async function getShopifyCredentials(merchantId: string): Promise<ShopifyCredentials | null> {
+  const { data: integration } = await getSupabaseServiceClient()
+    .from('integrations')
+    .select('id, auth_data')
+    .eq('merchant_id', merchantId)
+    .eq('provider', 'shopify')
+    .eq('status', 'active')
+    .maybeSingle();
+  if (!integration) return null;
+  const { shop, accessToken } = await resolveShopifyCredentials(integration);
+  return shop && accessToken ? { shop, accessToken } : null;
+}
+
+/** True once Shopify confirms the charge is cancelled. */
+async function cancelCharge(shopify: ShopifyCredentials, chargeId: string | number): Promise<boolean> {
+  const id = Number(chargeIdKey(chargeId));
+  return Number.isSafeInteger(id) && id > 0
+    ? cancelShopifyRecurringCharge(shopify.shop, shopify.accessToken, id)
+    : false;
+}
+
 /**
  * Cancel subscription
  * POST /api/billing/cancel
@@ -204,37 +240,27 @@ billing.post('/cancel', async (c) => {
     return c.json({ error: 'No active subscription found' }, 400);
   }
 
-  // If Shopify billing, cancel the charge
+  // Recete's own record changes only once Shopify has stopped charging: marking
+  // the plan cancelled after a refusal left the store paying for nothing.
   if (subscription.billingProvider === 'shopify') {
-    const serviceClient = getSupabaseServiceClient();
-    const { data: integration } = await serviceClient
-      .from('integrations')
-      .select('id, auth_data')
-      .eq('merchant_id', merchantId)
-      .eq('provider', 'shopify')
-      .eq('status', 'active')
-      .single();
+    const shopify = await getShopifyCredentials(merchantId);
+    if (!shopify || !(await cancelCharge(shopify, subscription.subscriptionId))) {
+      return c.json(SHOPIFY_CANCEL_FAILED, 502);
+    }
 
-    if (integration) {
-      const { shop, accessToken } = await resolveShopifyCredentials(integration);
-
-      if (shop && accessToken) {
-        // Cancel main subscription charge
-        await cancelShopifyRecurringCharge(shop, accessToken, parseInt(subscription.subscriptionId));
-
-        // Also cancel any active add-on charges to prevent orphaned billing
-        const merchantAddons = await getMerchantAddons(merchantId);
-        for (const addon of merchantAddons) {
-          if (addon.status === 'active' && addon.billing_charge_id) {
-            try {
-              await cancelShopifyRecurringCharge(shop, accessToken, parseInt(addon.billing_charge_id));
-              await deactivateAddon(merchantId, addon.addon_key);
-              logger.info({ merchantId, addonKey: addon.addon_key }, 'Addon cancelled with main plan');
-            } catch (addonErr) {
-              logger.error({ addonErr, merchantId, addonKey: addon.addon_key }, 'Failed to cancel addon during plan cancellation');
-            }
-          }
-        }
+    // Also cancel any active add-on charges to prevent orphaned billing
+    const planCharge = chargeIdKey(subscription.subscriptionId);
+    for (const addon of await getMerchantAddons(merchantId)) {
+      if (addon.status !== 'active' || !addon.billing_charge_id) continue;
+      const cancelled =
+        chargeIdKey(addon.billing_charge_id) === planCharge ||
+        (await cancelCharge(shopify, addon.billing_charge_id));
+      if (cancelled) {
+        await deactivateAddon(merchantId, addon.addon_key);
+        logger.info({ merchantId, addonKey: addon.addon_key }, 'Addon cancelled with main plan');
+      } else {
+        // Left active, so it can be cancelled again.
+        logger.error({ merchantId, addonKey: addon.addon_key }, 'Failed to cancel addon during plan cancellation');
       }
     }
   }
@@ -329,14 +355,6 @@ billing.get('/addons/:key/confirm', async (c) => {
   return c.json(ADDONS_UNAVAILABLE, 409);
 });
 
-/** The numeric part of a charge id or AppSubscription GID, for comparing the two forms. */
-function chargeIdKey(id: string | number | null | undefined): string | null {
-  if (id === null || id === undefined) return null;
-  const raw = String(id).trim();
-  if (!raw) return null;
-  return raw.match(/\d+$/)?.[0] ?? raw;
-}
-
 /**
  * Cancel an add-on subscription
  * POST /api/billing/addons/:key/cancel
@@ -369,20 +387,9 @@ billing.post('/addons/:key/cancel', async (c) => {
   }
 
   if (addon.billing_charge_id && !chargeIsMainPlan) {
-    const serviceClient = getSupabaseServiceClient();
-    const { data: integration } = await serviceClient
-      .from('integrations')
-      .select('id, auth_data')
-      .eq('merchant_id', merchantId)
-      .eq('provider', 'shopify')
-      .eq('status', 'active')
-      .single();
-
-    if (integration) {
-      const { shop, accessToken } = await resolveShopifyCredentials(integration);
-      if (shop && accessToken) {
-        await cancelShopifyRecurringCharge(shop, accessToken, parseInt(addon.billing_charge_id));
-      }
+    const shopify = await getShopifyCredentials(merchantId);
+    if (!shopify || !(await cancelCharge(shopify, addon.billing_charge_id))) {
+      return c.json(SHOPIFY_CANCEL_FAILED, 502);
     }
   }
 

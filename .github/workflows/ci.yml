@@ -32,7 +32,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       
       - name: Lint
-        run: pnpm -r lint
+        run: pnpm -r lint && pnpm lint:internal-auth-paths
       
       - name: Type check
         # api and workers resolve @recete/shared through its built types, so build it first.

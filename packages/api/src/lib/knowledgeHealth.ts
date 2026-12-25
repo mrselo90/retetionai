@@ -1,3 +1,5 @@
+import { fetchAllRowsForIds } from './fetchAllRows.js';
+
 export type KnowledgeReasonCode =
   | 'missing_scraped_content'
   | 'missing_enriched_content'
@@ -159,40 +161,52 @@ export async function buildProductKnowledgeHealthMap(
 
   if (productIds.length === 0) return emptyMap;
 
-  const [{ data: instructions }, { data: facts }, { data: chunkRows }] = await Promise.all([
-    serviceClient
-      .from('product_instructions')
-      .select('product_id, usage_instructions, prevention_tips')
-      .eq('merchant_id', merchantId)
-      .in('product_id', productIds),
-    serviceClient
-      .from('product_facts')
-      .select('product_id, facts_json')
-      .eq('merchant_id', merchantId)
-      .eq('is_active', true)
-      .in('product_id', productIds),
+  const [instructions, facts, chunkRows] = await Promise.all([
+    fetchAllRowsForIds<ProductInstructionRow>(productIds, (ids, from, to) =>
+      serviceClient
+        .from('product_instructions')
+        .select('product_id, usage_instructions, prevention_tips')
+        .eq('merchant_id', merchantId)
+        .in('product_id', ids)
+        .order('id')
+        .range(from, to)
+    ),
+    fetchAllRowsForIds<ProductFactsRow>(productIds, (ids, from, to) =>
+      serviceClient
+        .from('product_facts')
+        .select('product_id, facts_json')
+        .eq('merchant_id', merchantId)
+        .eq('is_active', true)
+        .in('product_id', ids)
+        .order('id')
+        .range(from, to)
+    ),
     // The multilingual index is what answers are retrieved from; the legacy
     // knowledge_chunks table is only a fallback, so counting it could report a
     // product as indexed while retrieval found nothing for it.
-    serviceClient
-      .from('knowledge_chunks_i18n')
-      .select('product_id')
-      .eq('shop_id', merchantId)
-      .in('product_id', productIds),
+    fetchAllRowsForIds<{ product_id: string }>(productIds, (ids, from, to) =>
+      serviceClient
+        .from('knowledge_chunks_i18n')
+        .select('product_id')
+        .eq('shop_id', merchantId)
+        .in('product_id', ids)
+        .order('id')
+        .range(from, to)
+    ),
   ]);
 
   const instructionMap = new Map<string, ProductInstructionRow>();
-  for (const row of (instructions || []) as ProductInstructionRow[]) {
+  for (const row of instructions) {
     instructionMap.set(row.product_id, row);
   }
 
   const factsMap = new Map<string, ProductFactsRow>();
-  for (const row of (facts || []) as ProductFactsRow[]) {
+  for (const row of facts) {
     factsMap.set(row.product_id, row);
   }
 
   const chunkCountMap = new Map<string, number>();
-  for (const row of (chunkRows || []) as Array<{ product_id: string }>) {
+  for (const row of chunkRows) {
     chunkCountMap.set(row.product_id, (chunkCountMap.get(row.product_id) || 0) + 1);
   }
 

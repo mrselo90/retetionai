@@ -966,7 +966,8 @@
       },
       "guardrailError": {
         "title": "Kural hatası",
-        "message": "Kural ayarları güncellenemedi. Girdileri kontrol edip tekrar deneyin."
+        "message": "Kural ayarları güncellenemedi. Girdileri kontrol edip tekrar deneyin.",
+        "deletedElsewhere": "Bu kural başka bir yerde silinmiş. Yeniden eklemek için tekrar kaydedin."
       },
       "exportSuccess": {
         "title": "Veri dışa aktarma hazır",
@@ -1812,5 +1813,55 @@
     "body": "Bu sayfada beklenmeyen bir hata oluştu. Verileriniz güvende. Tekrar deneyin veya sayfayı yenileyin.",
     "retry": "Tekrar dene",
     "dashboard": "Panele dönün"
+  },
+  "About": {
+    "metaTitle": "Hakkımızda — Recete",
+    "metaDescription": "Recete'yi kim geliştiriyor ve satın alma sonrasında müşterilere WhatsApp'ta nasıl destek oluyor.",
+    "eyebrow": "RECETE LTD hakkında",
+    "title": "Markalar için WhatsApp odaklı satış sonrası destek geliştiriyoruz.",
+    "intro": "Recete, mağazaların ürün sorularını yanıtlamasına, teslimat sonrası kullanım rehberi göndermesine, önlenebilir iadeleri azaltmasına ve müşterilerini elde tutmasına yardımcı olur. Yapay zekâ yanıtlarını mağazanın kendi bilgilerinden verir. Platformumuz gösteri amaçlı bir sohbet botu değil, günlük destek işi için geliştirildi.",
+    "whatTitle": "Ne yapıyoruz",
+    "what1": "Ürün bilgilerini, sipariş bilgisini ve WhatsApp otomasyonunu tek bir müşteri destek sisteminde birleştiren bir platform sunuyoruz.",
+    "what2": "Odağımız satış sonrası destek: ürünün nasıl kullanılacağını anlatmak, soruları yanıtlamak, iadeleri önlemek ve müşteriye mağazanın onayladığı bilgilerle daha hızlı dönmek.",
+    "what3": "Platformu, İngiltere ve Galler'de kayıtlı <strong>RECETE LTD</strong> işletir.",
+    "complianceTitle": "Uyum yaklaşımımız",
+    "compliance1": "Ürün bilgileri ve destek akışları mağazanın kontrolünde",
+    "compliance2": "Gizlilik, kullanım koşulları, güvenlik ve veri işleme belgeleri herkese açık",
+    "compliance3": "Müşteriye yalnızca izin verdikten sonra, mağazanın kendi WhatsApp numarasından yazılır",
+    "contact": "RECETE LTD ile iletişime geçin",
+    "home": "Ana sayfaya dön"
+  },
+  "Contact": {
+    "metaTitle": "İletişim — Recete",
+    "metaDescription": "Destek, satış ve veri koruma sorularınız için Recete'ye nasıl ulaşırsınız.",
+    "eyebrow": "İletişim",
+    "title": "RECETE LTD'ye doğrudan ulaşın.",
+    "intro": "Ticari bilgi, yasal ayrıntılar, veri koruma veya ürün desteği için aşağıdaki iletişim bilgilerini kullanabilirsiniz.",
+    "channels": "İletişim kanalları",
+    "general": "Genel",
+    "support": "Destek",
+    "legal": "Yasal konular ve gizlilik",
+    "phone": "Telefon",
+    "privacyLink": "Gizlilik Politikası (İngilizce)",
+    "termsLink": "Kullanım Koşulları (İngilizce)",
+    "home": "Ana sayfaya dön"
+  },
+  "Company": {
+    "eyebrow": "Kayıtlı şirket",
+    "incorporated": "10 Mart 2026'da İngiltere ve Galler'de hisseli limited şirket olarak kuruldu.",
+    "office": "Kayıtlı adres",
+    "number": "Şirket numarası",
+    "phone": "Telefon",
+    "email": "E-posta",
+    "aboutLink": "Recete hakkında",
+    "contactLink": "İletişim",
+    "privacyLink": "Gizlilik Politikası",
+    "termsLink": "Kullanım Koşulları"
+  },
+  "PageTitles": {
+    "login": "Giriş yap — Recete",
+    "signup": "Hesap oluştur — Recete",
+    "forgotPassword": "Şifrenizi sıfırlayın — Recete",
+    "resetPassword": "Yeni şifre belirleyin — Recete"
   }
 }

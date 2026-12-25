@@ -1,56 +1,59 @@
 import type { Metadata } from 'next';
-import { Link } from '@/i18n/routing';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
+import { publicAlternates, publicPath } from '@/lib/publicPages';
+import { LanguageSwitch } from '@/components/site/LanguageSwitch';
 import { CompanyIdentityBlock } from '@/components/site/CompanyIdentityBlock';
 
-export const metadata: Metadata = {
-  title: 'About — Recete',
-  description: 'Who builds Recete, and how it supports customers on WhatsApp after a purchase.',
-  alternates: { canonical: '/about' },
-};
+type Props = { params: Promise<{ locale: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations('About');
+  return {
+    title: t('metaTitle'),
+    description: t('metaDescription'),
+    alternates: publicAlternates('/about', locale),
+  };
+}
 
 export default function AboutPage() {
+  const t = useTranslations('About');
+  const locale = useLocale();
+
   return (
     <div className="min-h-screen bg-[#f6f4ea] px-4 py-12 sm:px-6">
       <div className="mx-auto max-w-5xl">
         <div className="rounded-[32px] border border-black/5 bg-white p-8 shadow-[0_18px_60px_rgba(10,61,46,.08)] sm:p-12">
           <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#0A3D2E]/70">
-            About RECETE LTD
+            {t('eyebrow')}
           </p>
           <h1 className="!mt-3 max-w-3xl !text-4xl !font-semibold tracking-tight text-[#0A3D2E] sm:!text-5xl">
-            We build WhatsApp-first post-purchase support for modern commerce brands.
+            {t('title')}
           </h1>
-          <p className="mt-5 max-w-3xl text-base leading-8 text-zinc-700">
-            Recete helps merchants answer product questions, send proactive delivery guidance, reduce avoidable
-            returns, and improve customer retention through grounded AI conversations. Our platform is built for
-            real operational support, not generic chatbot demos.
-          </p>
+          <p className="mt-5 max-w-3xl text-base leading-8 text-zinc-700">{t('intro')}</p>
 
           <div className="mt-10 grid gap-6 lg:grid-cols-[1.2fr_.8fr]">
             <section className="rounded-[28px] border border-black/5 bg-[#fcfbf5] p-6 sm:p-7">
-              <h2 className="!text-2xl !font-semibold tracking-tight text-[#0A3D2E]">What we do</h2>
+              <h2 className="!text-2xl !font-semibold tracking-tight text-[#0A3D2E]">
+                {t('whatTitle')}
+              </h2>
               <div className="mt-5 space-y-5 text-sm leading-7 text-zinc-700 sm:text-[15px]">
-                <p>
-                  We provide a merchant platform that combines product knowledge, structured facts, order-aware
-                  retrieval, and WhatsApp automation into one customer-facing support system.
-                </p>
-                <p>
-                  Our primary focus is practical post-purchase support: usage guidance, product clarification,
-                  return prevention, and faster customer answers that remain grounded in merchant-approved data.
-                </p>
-                <p>
-                  The platform is operated by <strong>RECETE LTD</strong>, a company registered in England and Wales.
-                </p>
+                <p>{t('what1')}</p>
+                <p>{t('what2')}</p>
+                <p>{t.rich('what3', { strong: (chunks) => <strong>{chunks}</strong> })}</p>
               </div>
             </section>
 
             <section className="rounded-[28px] border border-[#0A3D2E]/10 bg-[#0A3D2E] p-6 text-[#f8f5e6] sm:p-7">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#f8f5e6]/70">
-                Compliance posture
+                {t('complianceTitle')}
               </p>
               <ul className="mt-5 space-y-4 text-sm leading-7 text-[#f8f5e6]/90 sm:text-[15px]">
-                <li>Merchant-controlled product knowledge and customer support flows</li>
-                <li>Privacy, terms, security, and data-processing documentation publicly available</li>
-                <li>Customer communications via approved WhatsApp and e-commerce integrations</li>
+                <li>{t('compliance1')}</li>
+                <li>{t('compliance2')}</li>
+                <li>{t('compliance3')}</li>
               </ul>
             </section>
           </div>
@@ -60,12 +63,23 @@ export default function AboutPage() {
           </div>
 
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/contact" className="rounded-full bg-[#0A3D2E] px-5 py-3 text-sm font-semibold text-[#f8f5e6]">
-              Contact RECETE LTD
+            <Link
+              href={publicPath('/contact', locale)}
+              className="rounded-full bg-[#0A3D2E] px-5 py-3 text-sm font-semibold text-[#f8f5e6]"
+            >
+              {t('contact')}
             </Link>
-            <Link href="/" className="rounded-full border border-[#0A3D2E]/15 px-5 py-3 text-sm font-semibold text-[#0A3D2E]">
-              Back to Home
+            <Link
+              href={publicPath('/', locale)}
+              className="rounded-full border border-[#0A3D2E]/15 px-5 py-3 text-sm font-semibold text-[#0A3D2E]"
+            >
+              {t('home')}
             </Link>
+            <LanguageSwitch
+              path="/about"
+              locale={locale}
+              className="rounded-full px-5 py-3 text-sm font-semibold text-[#0A3D2E] underline underline-offset-4"
+            />
           </div>
         </div>
       </div>

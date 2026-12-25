@@ -966,7 +966,8 @@
       },
       "guardrailError": {
         "title": "Guardrail error",
-        "message": "Could not update guardrail settings. Please review inputs and try again."
+        "message": "Could not update guardrail settings. Please review inputs and try again.",
+        "deletedElsewhere": "This rule was deleted somewhere else. Save again to add it back."
       },
       "exportSuccess": {
         "title": "Data export ready",
@@ -1812,5 +1813,55 @@
     "body": "This page hit an unexpected error. Your data is safe. Try again or refresh the page.",
     "retry": "Try again",
     "dashboard": "Back to dashboard"
+  },
+  "About": {
+    "metaTitle": "About — Recete",
+    "metaDescription": "Who builds Recete, and how it supports customers on WhatsApp after a purchase.",
+    "eyebrow": "About RECETE LTD",
+    "title": "We build WhatsApp-first post-purchase support for modern commerce brands.",
+    "intro": "Recete helps merchants answer product questions, send proactive delivery guidance, reduce avoidable returns, and improve customer retention through grounded AI conversations. Our platform is built for real operational support, not generic chatbot demos.",
+    "whatTitle": "What we do",
+    "what1": "We provide a merchant platform that combines product knowledge, structured facts, order-aware retrieval, and WhatsApp automation into one customer-facing support system.",
+    "what2": "Our primary focus is practical post-purchase support: usage guidance, product clarification, return prevention, and faster customer answers that remain grounded in merchant-approved data.",
+    "what3": "The platform is operated by <strong>RECETE LTD</strong>, a company registered in England and Wales.",
+    "complianceTitle": "Compliance posture",
+    "compliance1": "Merchant-controlled product knowledge and customer support flows",
+    "compliance2": "Privacy, terms, security, and data-processing documentation publicly available",
+    "compliance3": "Customers are messaged only after they agree, from the store's own WhatsApp number",
+    "contact": "Contact RECETE LTD",
+    "home": "Back to Home"
+  },
+  "Contact": {
+    "metaTitle": "Contact — Recete",
+    "metaDescription": "How to reach Recete for support, sales and data protection questions.",
+    "eyebrow": "Contact",
+    "title": "Reach RECETE LTD directly.",
+    "intro": "If you need commercial information, legal details, data protection clarification, or product support questions about the Recete platform, use the contact details below.",
+    "channels": "Direct channels",
+    "general": "General",
+    "support": "Support",
+    "legal": "Legal & privacy",
+    "phone": "Phone",
+    "privacyLink": "Privacy Policy",
+    "termsLink": "Terms of Service",
+    "home": "Back to Home"
+  },
+  "Company": {
+    "eyebrow": "Registered Company",
+    "incorporated": "Incorporated in England and Wales on 10 March 2026 as a private company limited by shares.",
+    "office": "Registered office",
+    "number": "Company number",
+    "phone": "Phone",
+    "email": "Email",
+    "aboutLink": "About Recete",
+    "contactLink": "Contact",
+    "privacyLink": "Privacy Policy",
+    "termsLink": "Terms of Service"
+  },
+  "PageTitles": {
+    "login": "Sign in — Recete",
+    "signup": "Create an account — Recete",
+    "forgotPassword": "Reset your password — Recete",
+    "resetPassword": "Set a new password — Recete"
   }
 }

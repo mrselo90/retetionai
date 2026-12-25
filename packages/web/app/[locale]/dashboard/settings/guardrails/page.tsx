@@ -134,25 +134,36 @@ export default function GuardrailsPage() {
   };
 
   /**
-   * PUTs the entire array, replacing whatever the server has. Two tabs editing
-   * guardrails at once will silently clobber each other's changes — the second
-   * save wins outright, with no conflict signal to either tab. Fixing that needs
-   * the endpoint to accept a per-guardrail patch or a version check; out of scope
-   * for this pass, which is presentation only.
+   * Sends one change; the answer is the whole list as it is now, including
+   * rules added in another tab or in the Shopify app since this page loaded.
    */
-  const persist = async (next: CustomGuardrail[]) => {
+  const persist = async (
+    change: { add: CustomGuardrail } | { update: CustomGuardrail } | { remove: string }
+  ) => {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return false;
     setSaving(true);
     try {
-      await authenticatedRequest('/api/merchants/me/guardrails', session.access_token, {
-        method: 'PUT',
-        body: JSON.stringify({ custom_guardrails: next }),
-      });
-      setCustomGuardrails(next);
+      const saved = await authenticatedRequest<{ custom_guardrails: CustomGuardrail[] }>(
+        '/api/merchants/me/guardrails',
+        session.access_token,
+        { method: 'PATCH', body: JSON.stringify(change) }
+      );
+      setCustomGuardrails(saved.custom_guardrails);
       return true;
     } catch (err) {
-      toast.error(t('toasts.guardrailError.title'), getErrorMessage(err, t('toasts.guardrailError.message')));
+      const deletedElsewhere = getErrorStatus(err) === 404;
+      toast.error(
+        t('toasts.guardrailError.title'),
+        deletedElsewhere
+          ? t('toasts.guardrailError.deletedElsewhere')
+          : getErrorMessage(err, t('toasts.guardrailError.message'))
+      );
+      if (deletedElsewhere) {
+        // The form stays open. Saving again adds it as a new rule.
+        setEditingId(null);
+        void loadData();
+      }
       return false;
     } finally {
       setSaving(false);
@@ -192,11 +203,7 @@ export default function GuardrailsPage() {
       action: form.action,
       suggested_response: form.suggestedResponse.trim() || undefined,
     };
-    const next = editingId
-      ? customGuardrails.map((g) => (g.id === editingId ? record : g))
-      : [...customGuardrails, record];
-
-    if (await persist(next)) {
+    if (await persist(editingId ? { update: record } : { add: record })) {
       toast.success(t('toasts.guardrailSuccess.title'), t('toasts.guardrailSuccess.message'));
       setModalOpen(false);
       setEditingId(null);
@@ -212,7 +219,7 @@ export default function GuardrailsPage() {
     });
     if (!ok) return;
 
-    if (await persist(customGuardrails.filter((item) => item.id !== g.id))) {
+    if (await persist({ remove: g.id })) {
       toast.success(t('toasts.guardrailSuccess.title'), t('toasts.guardrailSuccess.message'));
     }
   };

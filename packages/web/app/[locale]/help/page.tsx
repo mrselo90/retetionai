@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { Link } from '@/i18n/routing';
+import Link from 'next/link';
+import { publicAlternates, publicPath } from '@/lib/publicPages';
+import { LanguageSwitch } from '@/components/site/LanguageSwitch';
 
 /**
  * Public setup guide and FAQ, linked from the Shopify App Store listing.
@@ -21,17 +23,23 @@ const SUPPORT_EMAIL = 'support@recete.co.uk';
 const OUTLINE_LINK =
   'rounded-full border border-[#0A3D2E]/15 px-5 py-3 text-sm font-semibold text-[#0A3D2E]';
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
   const t = await getTranslations('Help');
   return {
     title: t('metaTitle'),
     description: t('metaDescription'),
-    alternates: { canonical: '/help' },
+    alternates: publicAlternates('/help', locale),
   };
 }
 
 export default function HelpPage() {
   const t = useTranslations('Help');
+  const locale = useLocale();
   const steps = t.raw('steps') as Step[];
   const groups = t.raw('groups') as Group[];
 
@@ -41,9 +49,7 @@ export default function HelpPage() {
         <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#0A3D2E]/70">
           {t('eyebrow')}
         </p>
-        <h1 className="!mt-3 !text-3xl tracking-tight text-[#0A3D2E] sm:!text-4xl">
-          {t('title')}
-        </h1>
+        <h1 className="!mt-3 !text-3xl tracking-tight text-[#0A3D2E] sm:!text-4xl">{t('title')}</h1>
         <p className="!mt-5 max-w-3xl text-base leading-8 text-zinc-700">{t('intro')}</p>
         <nav className="mt-6 flex flex-wrap gap-3">
           <a href="#setup" className={OUTLINE_LINK}>
@@ -55,7 +61,9 @@ export default function HelpPage() {
         </nav>
 
         <section id="setup" className="mt-12 scroll-mt-6">
-          <h2 className="text-2xl font-semibold tracking-tight text-[#0A3D2E]">{t('setupTitle')}</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-[#0A3D2E]">
+            {t('setupTitle')}
+          </h2>
           <p className="!mt-2 text-[15px] leading-7 text-zinc-700">{t('setupIntro')}</p>
           <ol className="mt-6 space-y-6">
             {steps.map((step, index) => (
@@ -85,7 +93,10 @@ export default function HelpPage() {
                   <details key={item.q} className="group">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-base font-medium text-[#0A3D2E] [&::-webkit-details-marker]:hidden">
                       {item.q}
-                      <span aria-hidden="true" className="text-xl leading-none group-open:rotate-45">
+                      <span
+                        aria-hidden="true"
+                        className="text-xl leading-none group-open:rotate-45"
+                      >
                         +
                       </span>
                     </summary>
@@ -115,9 +126,10 @@ export default function HelpPage() {
             <Link href="/privacy" className={OUTLINE_LINK}>
               {t('privacyLink')}
             </Link>
-            <Link href="/" className={OUTLINE_LINK}>
+            <Link href={publicPath('/', locale)} className={OUTLINE_LINK}>
               {t('homeLink')}
             </Link>
+            <LanguageSwitch path="/help" locale={locale} className={OUTLINE_LINK} />
           </div>
         </section>
       </div>

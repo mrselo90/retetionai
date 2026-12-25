@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
+import { getTranslations } from 'next-intl/server';
 
 // The page is a client component and cannot export metadata itself.
-export const metadata: Metadata = { title: 'Set a new password — Recete' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('PageTitles');
+  return { title: t('resetPassword') };
+}
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return children;
